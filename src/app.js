@@ -176,7 +176,8 @@ const APP = "&app_name=SopivaVideoStudio&app_version=1.1";
 // ---------- random US products, one search request per batch (Open Food Facts allows 10 searches a minute)
 const RCATS = [["", "Any food or drink"], ["breakfast-cereals", "Breakfast cereals"], ["salty-snacks", "Chips and salty snacks"], ["crackers", "Crackers"], ["biscuits", "Cookies"],
   ["cereal-bars", "Bars"], ["yogurts", "Yogurt"], ["chocolates", "Chocolate and candy"], ["ice-creams", "Ice cream"], ["breads", "Bread"], ["sodas", "Sodas"],
-  ["fruit-juices", "Juices"], ["iced-teas", "Iced tea"], ["nut-butters", "Nut butters"], ["frozen-foods", "Frozen foods"], ["pastas", "Pasta"]];
+  ["fruit-juices", "Juices"], ["iced-teas", "Iced tea"], ["nut-butters", "Nut butters"], ["frozen-foods", "Frozen foods"], ["pastas", "Pasta"],
+  ["granolas", "Granola"], ["popcorn", "Popcorn"], ["chips-and-fries", "Chips and fries"], ["candies", "Candy"], ["plant-based-milks", "Plant milks"]];
 const maxPage = {}; let lastSearch = -Infinity;
 // fetch with a timeout; a reply with no CORS header (rate limit, timeout page) surfaces as "Failed to fetch", so name that case
 async function getJSON(url, ms = 20000) {
@@ -186,10 +187,19 @@ async function getJSON(url, ms = 20000) {
   finally { clearTimeout(timer); }
 }
 const SORTS = ["unique_scans_n", "popularity_key", "last_modified_t", "created_t", "completeness"];
+// pool.json is built weekly next to the page by a GitHub Action (scripts/build_pool.py), so random picks need no live search
+let poolData;
+async function loadPool() { if (poolData !== undefined) return poolData; try { const r = await fetch("pool.json", { cache: "no-cache" }); poolData = r.ok ? await r.json() : null; } catch (e) { poolData = null; } return poolData; }
 async function fetchRandom() {
-  const wait = 7000 - (NOW() - lastSearch); if (wait > 0) { $("#status").textContent = `Open Food Facts allows 10 searches a minute. Try again in ${Math.ceil(wait / 1000)} s.`; return; }
-  lastSearch = NOW(); const btn = $("#rand"); btn.disabled = true; const say = (m) => { $("#status").textContent = m; };
-  const cat = cfg.rcat, n = Math.max(5, Math.min(10, +cfg.count || 6)), tries = [];
+  const btn = $("#rand"), say = (m) => { $("#status").textContent = m; }; btn.disabled = true;
+  const pool = await loadPool(), cat = cfg.rcat;
+  if (pool && (pool.products || []).length) {
+    const list = pool.products.filter((p) => !cat || p._cat === cat || (p.categories_tags || []).includes("en:" + cat));
+    if (list.length) { addPicked({ products: list }, `from the weekly pool (${pool.count} US products, built ${pool.built})`); btn.disabled = false; return; }
+  }
+  const wait = 7000 - (NOW() - lastSearch); if (wait > 0) { say(`Open Food Facts allows 10 searches a minute. Try again in ${Math.ceil(wait / 1000)} s.`); btn.disabled = false; return; }
+  lastSearch = NOW();
+  const tries = [];
   const base = "https://world.openfoodfacts.org", F = `&fields=${OFF_FIELDS}${APP}`;
   // 1: structured search, shallow random page, random sort  2: lighter search  3: legacy category pages (cached by OFF)
   const page = 1 + Math.floor(Math.random() * Math.min(maxPage[cat] || 5, 8)), sort = SORTS[Math.floor(Math.random() * SORTS.length)];
@@ -206,19 +216,26 @@ async function fetchRandom() {
     j = null; await new Promise((r) => setTimeout(r, 2500));
   }
   try {
-    if (!j) throw new Error(`Open Food Facts didn't answer (${tries.join("; ")}). Their search is limited to 10 requests a minute and can be busy: wait a minute and try again. Typing a barcode on a card uses a different, faster endpoint.`);
+    if (!j) throw new Error(`No product pool yet, and Open Food Facts didn't answer (${tries.join("; ")}). Their search is limited to 10 requests a minute and can be busy: wait a minute and try again. Typing a barcode on a card uses a different, faster endpoint.`);
     if (j.count) maxPage[cat] = Math.max(1, Math.min(8, Math.ceil(j.count / 40)));
+    addPicked(j, "from a live search");
+  } catch (e) { say(e.message || "Search failed."); }
+  updateCounts(); setTimeout(() => { btn.disabled = false; }, 7000);
+}
+function addPicked(j, from) {
+  const n = Math.max(5, Math.min(10, +cfg.count || 6)), say = (m) => { $("#status").textContent = m; };
+  {
     const have = new Set(items.map((i) => i.barcode));
     const pool = (j.products || []).filter((p) => p.code && (p.product_name_en || p.product_name) && !have.has(p.code));
     for (let i = pool.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [pool[i], pool[k]] = [pool[k], pool[i]]; }
     const graded = [], rest = [];
-    for (const p of pool) { const it = newOffItem(p); (GRADED(it.res) ? graded : rest).push(it); }
+    let looked = 0; for (const p of pool) { const it = newOffItem(p); (GRADED(it.res) ? graded : rest).push(it); if (graded.length >= n || ++looked >= 250) break; }
     const pick = graded.concat(rest).slice(0, n);
     for (const it of pick) { items.push(it); renderCard(it); loadOffImages(it, it._p); }
     if (pick.length && (!sel || !GRADED(sel.res))) select(pick[0]);
-    say(pick.length ? `Added ${pick.length} products (${pick.filter((i) => GRADED(i.res)).length} graded). Check the numbers against the pack photos.` : "No new products on that page. Try again.");
-  } catch (e) { say(e.message || "Search failed."); }
-  updateCounts(); setTimeout(() => { btn.disabled = false; }, 7000);
+    say(pick.length ? `Added ${pick.length} products ${from} (${pick.filter((i) => GRADED(i.res)).length} graded). Check the numbers against the pack photos.` : "No new products left in that group. Try another category.");
+  }
+  updateCounts();
 }
 function newOffItem(p) {
   const u = offImageUrls(p);
