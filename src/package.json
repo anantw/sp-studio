@@ -1,0 +1,6 @@
+{
+  "name": "sp-studio-build",
+  "private": true,
+  "description": "Build inputs for index.html (fonts and barcode reader are inlined at build time)",
+  "dependencies": { "@fontsource/outfit": "5.2.5", "@zxing/library": "0.21.3" }
+}

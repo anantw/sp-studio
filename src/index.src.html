@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sopiva video studio</title>
+<style>
+/* VOICE: a quiet production tool in Sopiva's own brand; the video is the hero.
+   IDEA: an editing bench: product cards on the left, the phone stage on the right.
+   PICTURE: the live 9:16 frame of the scan story, scrubbable.
+   COLOUR and TYPE: cream ground, forest bands, sun only on the one key action; Outfit headings, system body.
+   LAYOUT: cards column plus sticky stage column; stacks under 900px. */
+@font-face{font-family:Outfit;font-weight:600;font-display:block;src:url(data:font/woff2;base64,@@F600@@) format("woff2");unicode-range:U+0000-00FF,U+2018-201F,U+2026,U+00BC-00BE,U+2150-215F}
+@font-face{font-family:Outfit;font-weight:700;font-display:block;src:url(data:font/woff2;base64,@@F700@@) format("woff2");unicode-range:U+0000-00FF,U+2018-201F,U+2026,U+00BC-00BE,U+2150-215F}
+@font-face{font-family:Outfit;font-weight:800;font-display:block;src:url(data:font/woff2;base64,@@F800@@) format("woff2");unicode-range:U+0000-00FF,U+2018-201F,U+2026,U+00BC-00BE,U+2150-215F}
+@font-face{font-family:Outfit;font-weight:600;font-display:block;src:url(data:font/woff2;base64,@@F600X@@) format("woff2");unicode-range:U+0100-024F}
+:root{color-scheme:light;--bg:#FBF6EC;--card:#fff;--line:#EFE7D8;--ink:#1B2420;--ink2:#4D5650;--forest:#14482E;--deep:#0F3A24;--mid:#1E7A3C;--tint:#E3EFE6;--sun:#F2A33A;--sunt:#FCEBD3}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,system-ui,sans-serif;font-weight:600;margin:0;line-height:1.1}
+header{background:var(--forest);color:var(--bg);padding:14px max(4vw,16px);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.wm{font:600 30px/1 Outfit,system-ui;letter-spacing:-.5px;position:relative}
+.wm b{font-weight:600;position:relative}.wm b::after{content:"";position:absolute;left:50%;top:-3px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:var(--sun)}
+header p{margin:0;opacity:.85;font-size:15px}
+header .sp{flex:1}
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:24px;padding:22px max(4vw,16px) 60px;max-width:1440px;margin:0 auto;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.stage{position:static!important}}
+.drop{border:2px dashed #CFC4AB;border-radius:22px;padding:26px 22px;background:#fff;display:flex;gap:18px;align-items:center;flex-wrap:wrap;cursor:pointer;transition:border-color .2s,background .2s}
+.drop.over{border-color:var(--mid);background:var(--tint)}
+.drop svg{flex:none}.drop>div{flex:1 1 280px}.drop h2{font-size:24px}.drop p{margin:4px 0 0;color:var(--ink2);font-size:15px}
+.drop .btn{margin-left:auto}
+button,.btn,label.ghost{font:600 15px/1 system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--mid);color:#fff;cursor:pointer;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+button:disabled{opacity:.45;cursor:not-allowed}
+.ghost{background:#fff!important;color:var(--forest)!important;border:1px solid #D9D0BC!important}
+.key{background:var(--sun);color:var(--deep)}
+:focus-visible{outline:3px solid var(--mid);outline-offset:2px}
+input,select,textarea{font:16px/1.3 system-ui,sans-serif;color:var(--ink);background:#fff;border:1px solid #D9D0BC;border-radius:12px;padding:9px 11px;width:100%;min-height:44px}
+textarea{min-height:76px;resize:vertical}
+.rand{margin-top:14px;background:var(--tint);border-radius:22px;padding:16px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rand>div{flex:1 1 260px}.rand h3{font-size:19px}.rand p{margin:3px 0 0;color:var(--ink2);font-size:14px}.rand select{width:auto;flex:0 1 210px}
+.sg input[type=range]{min-height:44px;padding:0;border:0;background:none;accent-color:var(--sun)}
+.bar{display:flex;align-items:center;gap:12px;margin:22px 0 12px;flex-wrap:wrap}.bar h2{font-size:22px;margin-right:auto}
+#status{color:var(--ink2);font-size:15px;margin:0 0 12px;min-height:22px}
+#empty{color:var(--ink2);margin:8px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:14px;transition:box-shadow .2s,border-color .2s}
+.card.on{border-color:var(--mid);box-shadow:0 0 0 2px var(--mid) inset}
+.top{display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px}
+.top img{width:96px;height:96px;object-fit:cover;border-radius:16px;background:#F3ECDD}
+.hd .row{display:flex;gap:8px;margin-bottom:8px}.hd .row input{flex:1}
+.hits{list-style:none;margin:0 0 6px;padding:0;display:grid;gap:6px;font-size:14px;color:var(--ink2)}.hits button{width:100%;justify-content:flex-start;white-space:normal;text-align:left;line-height:1.3;padding:8px 14px}
+.st{margin:2px 0 4px;font-size:14px;color:var(--ink2)}
+.vd{margin:0;display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}
+.vd i{flex:none;width:12px;height:12px;border-radius:50%;margin-top:5px;background:#B9B09A}
+.vd.good i{background:#1E7A3C}.vd.small i{background:#E0931F}.vd.not_best i{background:#B3261E}.vd.ref{color:var(--ink2);font-weight:500}
+.hook{display:grid;gap:6px;margin-top:14px;font-size:14px;color:var(--ink2)}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;font-weight:600;color:var(--forest);min-height:32px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:10px}
+.grid label{display:grid;gap:4px;font-size:13px;color:var(--ink2)}
+@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid label{grid-column:span 2!important}.top{grid-template-columns:64px minmax(0,1fr)}.top img{width:64px;height:64px}}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.stage{position:sticky;top:16px;background:var(--deep);color:var(--bg);border-radius:26px;padding:16px}
+.stage canvas{display:block;width:100%;aspect-ratio:9/16;border-radius:16px;background:#0F3A24}
+.ctl{display:flex;gap:8px;align-items:center;margin-top:12px}.ctl input[type=range]{flex:1;min-height:auto;padding:0;accent-color:var(--sun);background:none;border:0}
+#progress{width:100%;height:6px;margin-top:10px;accent-color:var(--sun)}
+.stage .ghost{background:transparent!important;color:var(--bg)!important;border-color:rgba(251,246,236,.35)!important}
+.set{margin-top:14px;border-top:1px solid rgba(251,246,236,.18);padding-top:12px}
+.set summary{color:var(--sunt)}
+.sg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.sg label{display:grid;gap:4px;font-size:13px;color:#CFE5CB}.sg .ck{display:flex;align-items:center;gap:8px;grid-column:span 2}.sg .ck input{width:22px;min-height:22px}
+.note{font-size:13px;color:#CFE5CB;margin:10px 0 0}
+#fmt{color:var(--sunt);font-size:13px;margin:8px 0 0}
+#fmt:empty{display:none}
+#outwrap{margin-top:16px}
+#outs{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:10px}
+#outs li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:center;background:rgba(251,246,236,.07);border-radius:16px;padding:8px}
+#outs video{width:64px;aspect-ratio:9/16;border-radius:10px;background:#000;object-fit:cover}
+#outs div{display:grid;gap:4px;font-size:13px;color:#CFE5CB}#outs strong{color:var(--bg);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#outs button{justify-self:start;min-height:36px}
+.busy .card button,.busy #all{pointer-events:none;opacity:.5}
+footer{grid-column:1/-1;color:var(--ink2);font-size:13px;line-height:1.6;border-top:1px solid var(--line);padding-top:14px}
+</style>
+</head>
+<body>
+<header><span class="wm">Sop<b>ı</b>va</span><p>Video studio · scan clips for TikTok, Reels and Shorts</p><span class="sp"></span></header>
+<main>
+<section>
+  <label class="drop" id="drop">
+    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#1E7A3C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M12 9v6M16 9v6"/></svg>
+    <div><h2>Drop product photos here</h2><p>Barcode photos, as many as you like. Each one is read, looked up in Open Food Facts and graded with the Sopiva rules.</p></div>
+    <span class="btn key">Choose photos</span>
+    <input type="file" id="files" accept="image/*" multiple hidden>
+  </label>
+  <div class="rand">
+    <div><h3>Or pull random US products</h3><p>From Open Food Facts, with their pack photos and nutrition labels. Up to 10 at a time.</p></div>
+    <select id="rcat" aria-label="Kind of product"></select><select id="count" aria-label="How many"></select><button id="rand" class="key">Fetch products</button>
+  </div>
+  <div class="bar"><h2>Products</h2><button id="all" class="key" disabled>Make all videos</button></div>
+  <p id="status" aria-live="polite"></p>
+  <p id="empty" hidden>No products yet.</p>
+  <div id="cards"></div>
+</section>
+<aside class="stage" aria-label="Video preview">
+  <canvas id="stage" width="1080" height="1920"></canvas>
+  <div class="ctl"><button id="play">Play</button><input id="scrub" type="range" min="0" max="14" step="0.05" value="8" aria-label="Scrub through the video"><button id="png" class="ghost" title="Save this frame as a PNG">Frame</button></div>
+  <progress id="progress" value="0" max="1"></progress>
+  <p id="fmt"></p>
+  <details class="set"><summary>Profile and video settings</summary>
+    <div class="sg">
+      <label>Meal carb target, g<input id="tMeal" type="number" min="20" max="90" inputmode="numeric"></label>
+      <label>Snack carb target, g<input id="tSnack" type="number" min="10" max="45" inputmode="numeric"></label>
+      <label>Name meals as<select id="mealName"><option value="auto">Auto (cereal = breakfast)</option><option>breakfast</option><option>lunch</option><option>dinner</option><option>meal</option></select></label>
+      <label>Profile chip<input id="profile" maxlength="24"></label>
+      <label style="grid-column:span 2">Header picture<select id="art"><option value="pack">Portion drawing (v1 design)</option><option value="photo">Product photo (front photo if added)</option></select></label>
+      <label>Music<select id="music"></select></label>
+      <label>Music volume<input id="mvol" type="range" min="0" max="1" step="0.05"></label>
+      <label class="ck"><input id="sound" type="checkbox">App result sounds in the video</label>
+      <label class="ck"><input id="brand" type="checkbox">Show the brand name on screen</label>
+    </div>
+    <label style="display:grid;gap:4px;font-size:13px;color:#CFE5CB;margin-top:10px">Image proxy (only if Open Food Facts photos are refused)<input id="proxy" placeholder="https://your-proxy.example/?url=" inputmode="url"></label>
+    <p class="note">Rules engine v0.1 draft, same results as the app's rules file. Targets outside 20–90 g (meals) or 10–45 g (snacks) give no grade.</p>
+  </details>
+  <div id="outwrap" hidden><div class="ctl"><h3 style="flex:1;font-size:18px">Finished videos</h3><button id="dlall" class="ghost">Download all</button></div><ul id="outs"></ul></div>
+</aside>
+<footer>Each video takes 14 seconds to record, in real time; keep this tab in front while it records. Numbers and photos come from Open Food Facts contributors (data ODbL, photos CC BY-SA; the small credit line on each video covers this) and can be wrong or out of date: check each card against the pack photo before you post. Music is generated in code, so it is free to use. The screens are drawn to match the app's current design, so these are demo clips: don't upload them as App Store previews, which Apple requires to be real screen captures.</footer>
+</main>
+<script>@@ZXING@@</script>
+<script>@@ENGINE@@</script>
+<script>@@MUSIC@@</script>
+<script>@@RENDER@@</script>
+<script>@@APP@@</script>
+</body>
+</html>
