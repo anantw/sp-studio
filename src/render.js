@@ -3,8 +3,13 @@
 const SopivaRender = (() => {
   const W = 1080, H = 1920, S = 1.8, SW = 390, SH = 844;
   const PX = (W - SW * S) / 2, PY = 300;
-  const DURATION = 14.0;
-  const T = { detect: 1.5, sheet: 2.3, rows: [2.65, 3.0, 3.35], result: 3.9, badge: 4.3, scroll: 5.6, gauge: 6.2, tap: 7.5, back: 8.6, whyTap: 9.15, why: 9.3, end: 11.9 };
+  // timeline; with the guess pause on, everything from the result onward moves 1.8 s later
+  const GUESS = 1.8;
+  function makeT(guess) { const g = guess ? GUESS : 0;
+    return { detect: 1.5, sheet: 2.3, rows: [2.65, 3.0, 3.35], guess: guess ? 3.85 : null, result: 3.9 + g, badge: 4.3 + g, scroll: 5.6 + g, gauge: 6.2 + g, tap: 7.5 + g,
+      back: 8.6 + g, whyTap: 9.15 + g, why: 9.3 + g, end: 11.9 + g, total: 14.0 + g }; }
+  let T = makeT(true);
+  function setGuess(on) { T = makeT(!!on); }
 
   const C = { forest: "#14482E", forestDeep: "#0F3A24", forestMid: "#1E7A3C", tint: "#E3EFE6", sun: "#F2A33A", sunTint: "#FCEBD3", cream: "#FBF6EC",
     line: "#EFE7D8", ink: "#1B2420", ink2: "#4D5650", ink3: "#6B7069", green: "#1E7A3C", amber: "#8A4B00", red: "#A3241C" };
@@ -80,13 +85,13 @@ const SopivaRender = (() => {
     const r2 = ctx.createRadialGradient(80, 1800, 0, 80, 1800, 900); r2.addColorStop(0, "rgba(143,217,107,0.08)"); r2.addColorStop(1, "rgba(143,217,107,0)");
     ctx.fillStyle = r2; ctx.fillRect(0, 0, W, H);
   }
-  const STEPS = [[0, "Scan the barcode"], [T.sheet, "Sopiva reads the label"], [T.result, "A grade for your carb target"], [T.why - 0.1, "And why, in plain words"]];
+  const steps = (st) => [[0, st.scanMode === "label" ? "Snap the Nutrition Facts" : "Scan the barcode"], [T.sheet, "Sopiva reads the label"]].concat(T.guess ? [[T.guess, "Your guess?"]] : [], [[T.result, "A grade for your carb target"], [T.why - 0.1, "And why, in plain words"]]);
   function credit(ctx, st, t) {
     if (!st.credit) return; const end = t >= T.end;
     text(ctx, st.credit, W / 2, H - 22, font(400, 17), end ? "rgba(107,112,105,0.75)" : "rgba(251,246,236,0.5)", "center");
   }
   function caption(ctx, st, t) {
-    STEPS[0][1] = st.scanMode === "label" ? "Snap the Nutrition Facts" : "Scan the barcode";
+    const STEPS = st.steps || steps(st);
     const a = prog(t, 0.05, 0.45);
     ctx.save(); ctx.globalAlpha = a;
     let f = font(700, 60, true); let lines = wrap(ctx, st.hook, 960, 2, f);
@@ -436,9 +441,8 @@ const SopivaRender = (() => {
   }
 
   // ---------- end card
-  function endCard(ctx, t) {
+  function endCard(ctx, t, t0 = T.end) {
     ctx.fillStyle = C.cream; ctx.fillRect(0, 0, W, H);
-    const t0 = T.end;
     const ip = back(prog(t, t0 + 0.05, t0 + 0.5)); const cx = W / 2, cy = 600;
     ctx.save(); ctx.globalAlpha = clamp(prog(t, t0, t0 + 0.25)); ctx.translate(cx, cy); ctx.scale(0.6 + 0.4 * ip, 0.6 + 0.4 * ip);
     ctx.shadowColor = "rgba(15,58,36,0.3)"; ctx.shadowBlur = 50; ctx.shadowOffsetY = 20;
@@ -466,6 +470,90 @@ const SopivaRender = (() => {
     ctx.restore();
   }
 
+  // ---------- "Your guess?" pause: the three grades and a 3-2-1 count before the reveal
+  function guessOverlay(ctx, t, g0, g1) {
+    const k = prog(t, g0, g0 + 0.25) * (1 - prog(t, g1 - 0.15, g1 + 0.25)); if (k <= 0) return;
+    ctx.save(); ctx.globalAlpha = k; ctx.fillStyle = "rgba(10,14,12,0.74)"; ctx.fillRect(0, 0, SW, SH);
+    text(ctx, "Your guess?", SW / 2, 250, font(800, 34, true), "#FFFFFF", "center");
+    text(ctx, "Pick one before the grade shows", SW / 2, 280, font(600, 15), "rgba(255,255,255,0.85)", "center");
+    ["GOOD", "SMALL", "NOT_BEST"].forEach((v, i) => { const V = VERDICT[v], y = 320 + i * 74; const pulse = 1 + 0.05 * Math.max(0, Math.sin((t - g0) * 6 - i * 1.3));
+      ctx.save(); ctx.translate(SW / 2, y + 30); ctx.scale(pulse, pulse); ctx.translate(-SW / 2, -(y + 30));
+      const gr = ctx.createLinearGradient(0, y, 0, y + 60); gr.addColorStop(0, V.h1); gr.addColorStop(1, V.h2); rr(ctx, 60, y, 270, 60, 30, gr);
+      ctx.beginPath(); ctx.arc(92, y + 30, 19, 0, Math.PI * 2); ctx.fillStyle = V.badge; ctx.fill(); icon(ctx, V.icon, 81, y + 19, 22, V.iconColor, V.iconW);
+      text(ctx, `${V.t1} ${V.t2}`, 124, y + 38, font(700, 20, true), "#FFFFFF"); ctx.restore(); });
+    const n = 3 - Math.floor(clamp((t - g0 - 0.2) / 0.5, 0, 2.999)); const pk = ((t - g0 - 0.2) % 0.5) / 0.5;
+    ctx.beginPath(); ctx.arc(SW / 2, 610, 44, 0, Math.PI * 2); ctx.fillStyle = C.sun; ctx.fill();
+    ctx.beginPath(); ctx.arc(SW / 2, 610, 44 + 16 * pk, 0, Math.PI * 2); ctx.strokeStyle = `rgba(242,163,58,${0.6 * (1 - pk)})`; ctx.lineWidth = 3; ctx.stroke();
+    text(ctx, String(n), SW / 2, 630, font(800, 54, true), C.forestDeep, "center");
+    ctx.restore();
+  }
+
+  // ---------- comparison video: two products, one target, "which fits better for you?"
+  const CT = { guess: 2.0, revA: 3.9, revB: 4.5, win: 6.6, end: 11.2, total: 13.7 };
+  function compareCues(cs) {
+    return [0, 1, 2].map((i) => ({ t: CT.guess + 0.2 + i * 0.5, s: "neutral_tick", g: 0.7 })).concat([
+      { t: CT.revA, s: VERDICT[cs.a.verdict].sound, g: 0.9 }, { t: CT.revB, s: VERDICT[cs.b.verdict].sound, g: 0.9 },
+      { t: CT.win, s: "good_choice", g: 0.8 }, { t: CT.end + 1.15, s: "good_choice", g: 0.6 }]);
+  }
+  function compareCard(ctx, st, img, letter, x0, y0, w, h, t, tRev, win, lose) {
+    const ent = out(prog(t, letter === "A" ? 0.05 : 0.2, letter === "A" ? 0.6 : 0.75));
+    const wk = win ? back(prog(t, CT.win, CT.win + 0.5)) : 0;
+    ctx.save(); ctx.globalAlpha = ent; ctx.translate(0, 60 * (1 - ent));
+    const sc = 1 + 0.03 * wk; ctx.translate(x0 + w / 2, y0 + h / 2); ctx.scale(sc, sc); ctx.translate(-(x0 + w / 2), -(y0 + h / 2));
+    if (wk > 0) { ctx.save(); ctx.shadowColor = "rgba(242,163,58,0.75)"; ctx.shadowBlur = 50 * wk; rr(ctx, x0 - 6, y0 - 6, w + 12, h + 12, 42, null, C.sun, 8 * Math.min(1, wk)); ctx.restore(); }
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 16; rr(ctx, x0, y0, w, h, 36, "#FFFFFF"); ctx.restore();
+    // photo
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x0 + 18, y0 + 18, w - 36, 600, 26); ctx.clip(); ctx.fillStyle = "#F3ECDD"; ctx.fillRect(x0 + 18, y0 + 18, w - 36, 600);
+    if (img) { const cr = coverRect(img, w - 36, 600); ctx.drawImage(img, x0 + 18 + cr.dx, y0 + 18 + cr.dy, img.width * cr.s, img.height * cr.s); } ctx.restore();
+    ctx.beginPath(); ctx.arc(x0 + 62, y0 + 62, 32, 0, Math.PI * 2); ctx.fillStyle = C.forest; ctx.fill(); text(ctx, letter, x0 + 62, y0 + 76, font(800, 36, true), "#FFFFFF", "center");
+    const nl = wrap(ctx, st.name, w - 48, 2, font(700, 32, true)); nl.forEach((l, i) => text(ctx, l, x0 + 24, y0 + 664 + i * 36, font(700, 32, true), C.ink));
+    text(ctx, st.brandLine || "", x0 + 24, y0 + 664 + nl.length * 36 + 4, fitFont(ctx, st.brandLine || "", w - 48, 400, 24, false, 18), C.ink2);
+    const vy = y0 + 770, V = VERDICT[st.verdict], r = prog(t, tRev, tRev + 0.45);
+    if (r < 1) { ctx.save(); ctx.globalAlpha = 1 - r; rr(ctx, x0 + 18, vy, w - 36, 104, 24, "#F3ECDD"); text(ctx, "?", x0 + w / 2, vy + 80, font(800, 76, true), "#C9BEA6", "center"); ctx.restore(); }
+    if (r > 0) {
+      ctx.save(); ctx.globalAlpha = r; const gr = ctx.createLinearGradient(0, vy, 0, vy + 104); gr.addColorStop(0, V.h1); gr.addColorStop(1, V.h2); rr(ctx, x0 + 18, vy, w - 36, 104, 24, gr);
+      const bs = 0.55 + 0.45 * back(r); ctx.save(); ctx.translate(x0 + 70, vy + 52); ctx.scale(bs, bs); ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fillStyle = V.badge; ctx.fill(); icon(ctx, V.icon, -16, -16, 32, V.iconColor, V.iconW); ctx.restore();
+      text(ctx, `${V.t1} ${V.t2}`, x0 + 116, vy + 66, fitFont(ctx, `${V.t1} ${V.t2}`, w - 150, 800, 36, true, 24), "#FFFFFF");
+      // facts
+      const k = out(prog(t, tRev + 0.3, tRev + 1.2)), d = st.portions[st.defIdx], fit = st.fitIdx >= 0 ? st.portions[st.fitIdx] : null; let y = vy + 150;
+      const row = (label, value, color, sub) => { text(ctx, label, x0 + 26, y, font(400, 24), C.ink2); text(ctx, value, x0 + w - 26, y, fitFont(ctx, value, w * 0.55, 700, 28, true, 18), color, "right");
+        if (sub) text(ctx, sub, x0 + 26, y + 30, fitFont(ctx, sub, w - 52, 400, 21, false, 16), C.ink3); y += sub ? 74 : 54; };
+      row("Net carbs", `${Math.round(d.net * k)} g`, C.ink, `per ${d.label}`);
+      const pct = d.net / st.target, bw = w - 52; rr(ctx, x0 + 26, y - 26, bw, 14, 7, C.line);
+      rr(ctx, x0 + 26, y - 26, Math.max(14, bw * Math.min(1, pct) * k), 14, 7, pct > 1 ? OVER.gauge : V.gauge);
+      text(ctx, `${Math.round(pct * 100 * k)}% of your ${st.target} g ${st.occName} target`, x0 + 26, y + 12, fitFont(ctx, `${Math.round(pct * 100)}% of your ${st.target} g ${st.occName} target`, bw, 400, 21, false, 15), pct > 1 ? OVER.fitC : C.ink2); y += 62;
+      row("Glycemic load", st.scores[0].value, st.scores[0].color); row("Label check", st.scores[1].value, st.scores[1].color);
+      row("Fits your target", fit ? fit.label : "No portion", fit ? C.forestMid : OVER.fitC);
+      ctx.restore();
+    }
+    ctx.restore();
+    if (wk > 0) { const lab = "Better fit for you"; ctx.font = font(700, 30, true); const lw = ctx.measureText(lab).width + 60;
+      ctx.save(); ctx.globalAlpha = clamp(wk); rr(ctx, x0 + w / 2 - lw / 2, y0 - 34, lw, 62, 31, C.sun); text(ctx, lab, x0 + w / 2, y0 + 7, font(700, 30, true), C.forestDeep, "center"); ctx.restore(); }
+  }
+  function drawCompare(ctx, cs, t, opts = {}) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1;
+    if (t < CT.end + 0.35) {
+      background(ctx);
+      const st = { hook: cs.hook, steps: [[0, "Two products, one carb target"], [CT.guess, "Your guess: A or B?"], [CT.revA, "Graded for your target"], [CT.win, cs.winner ? "The better fit for you" : "Both close for you"]] };
+      caption(ctx, st, t);
+      const w = 486, y0 = 330, h = 1250;
+      compareCard(ctx, cs.a, cs.imgA, "A", 36, y0, w, h, t, CT.revA, cs.winner === "a", cs.winner === "b");
+      compareCard(ctx, cs.b, cs.imgB, "B", W - 36 - w, y0, w, h, t, CT.revB, cs.winner === "b", cs.winner === "a");
+      if (t >= CT.guess && t < CT.revA + 0.3) { const k = prog(t, CT.guess, CT.guess + 0.2) * (1 - prog(t, CT.revA - 0.1, CT.revA + 0.3));
+        const n = 3 - Math.floor(clamp((t - CT.guess - 0.2) / 0.5, 0, 2.999)), pk = ((t - CT.guess - 0.2) % 0.5) / 0.5;
+        ctx.save(); ctx.globalAlpha = k; ctx.beginPath(); ctx.arc(W / 2, 1010, 86, 0, Math.PI * 2); ctx.fillStyle = C.sun; ctx.fill();
+        ctx.beginPath(); ctx.arc(W / 2, 1010, 86 + 30 * pk, 0, Math.PI * 2); ctx.strokeStyle = `rgba(242,163,58,${0.6 * (1 - pk)})`; ctx.lineWidth = 5; ctx.stroke();
+        text(ctx, String(n), W / 2, 1048, font(800, 110, true), C.forestDeep, "center"); ctx.restore(); }
+      const fk = prog(t, CT.win + 0.4, CT.win + 0.9);
+      if (fk > 0) { ctx.save(); ctx.globalAlpha = fk;
+        wrap(ctx, cs.winText, 980, 2, font(700, 38, true)).forEach((l, i) => text(ctx, l, W / 2, 1650 + i * 46, font(700, 38, true), C.cream, "center"));
+        text(ctx, "Grades are for this carb target, not for the product.", W / 2, 1760, font(400, 24), "rgba(251,246,236,0.7)", "center"); ctx.restore(); }
+    }
+    if (t >= CT.end) { ctx.save(); ctx.globalAlpha = clamp(prog(t, CT.end, CT.end + 0.35)); endCard(ctx, t, CT.end); ctx.restore(); }
+    credit(ctx, cs, t >= CT.end ? T.end + 1 : 0);
+    ctx.restore();
+  }
+
   // ---------- one frame
   function draw(ctx, st, t, opts = {}) {
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1;
@@ -477,6 +565,7 @@ const SopivaRender = (() => {
       if (t >= T.result) { const yo = (1 - out(prog(t, T.result, T.result + 0.45))) * SH; ctx.save(); ctx.translate(0, yo); result(ctx, st, t, opts, L); ctx.restore(); }
       if (st.tapIdx != null) { const p = st.portions[st.tapIdx]; if (p._c) { const sc = L.scroll * (ease(prog(t, T.scroll, T.scroll + 0.6)) - ease(prog(t, T.back, T.back + 0.45))); finger(ctx, p._c.x, p._c.y - sc + 10, t, T.tap); } }
       if (st._whyPill) finger(ctx, st._whyPill.x, st._whyPill.y, t, T.whyTap);
+      if (T.guess && t >= T.guess && t < T.result + 0.5) guessOverlay(ctx, t, T.guess, T.result);
       if (t >= T.why) whySheet(ctx, st, t);
       statusBar(ctx, false); homeBar(ctx, t >= T.why ? true : t >= T.result ? true : false);
       ctx.restore();
@@ -490,9 +579,11 @@ const SopivaRender = (() => {
     const c = [{ t: T.detect, s: "neutral_tick", g: 1 }, ...T.rows.map((x) => ({ t: x, s: "neutral_tick", g: 0.4 })),
       { t: T.badge, s: VERDICT[st.verdict].sound, g: 1 }, { t: T.whyTap, s: "neutral_tick", g: 0.55 }, { t: T.end + 1.15, s: "good_choice", g: 0.6 }];
     if (st.tapIdx != null) c.push({ t: T.tap, s: "neutral_tick", g: 0.55 });
+    if (T.guess) [0, 1, 2].forEach((i) => c.push({ t: T.guess + 0.2 + i * 0.5, s: "neutral_tick", g: 0.7 }));
     return c;
   }
 
-  return { draw, W, H, DURATION, VERDICT, soundCues, T };
+  return { draw, drawCompare, W, H, VERDICT, soundCues, compareCues, setGuess, CT,
+    get DURATION() { return T.total; }, get T() { return T; } };
 })();
 if (typeof module !== "undefined") module.exports = SopivaRender;

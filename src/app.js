@@ -52,7 +52,7 @@ function categoryFromTags(tags) {
 const CAT_LABEL = (k) => k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 // ---------- settings
-const DEF = { meal: 45, snack: 20, mealName: "auto", profile: "Type 2 diabetes", art: "photo", sound: true, brand: true, music: "random", musicVol: 0.5, count: 6, rcat: "", proxy: "" };
+const DEF = { meal: 45, snack: 20, mealName: "auto", profile: "Type 2 diabetes", art: "photo", sound: true, brand: true, music: "random", guess: true, musicVol: 0.5, count: 6, rcat: "", proxy: "" };
 const KEY = "sopiva-video-2";
 let cfg = DEF; try { cfg = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { cfg = Object.assign({}, DEF); }
 const saveCfg = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} };
@@ -294,10 +294,9 @@ function toRec(it) {
 }
 function evaluate(it) {
   it.res = E.evaluate(toRec(it), { targets: { meal: +cfg.meal, snack: +cfg.snack } });
-  if (!it.hookEdited) it.hook = HOOKS[it.res.outcome] || "";
+  if (!it.hookEdited) it.hook = autoHook(it);
   return it.res;
 }
-const HOOKS = { GOOD: "Type 2? Here's one that fits your carb target", SMALL: "Type 2? This one fits, if you watch the portion", NOT_BEST: "Type 2? Scan this before it goes in the cart" };
 const GRADED = (r) => r && ["GOOD", "SMALL", "NOT_BEST"].includes(r.outcome);
 
 function fmtQty(q) {
@@ -377,12 +376,12 @@ function buildStory(it) {
   const shot = scanShot(it); const usesOffPhoto = shot.off || (cfg.art === "photo" && !!it.photos.front && it.frontOFF);
   const credit = it.fromOFF ? (usesOffPhoto ? "Product data and photos: Open Food Facts contributors · ODbL / CC BY-SA" : "Product data: Open Food Facts contributors · ODbL") : (usesOffPhoto ? "Photos: Open Food Facts contributors · CC BY-SA" : "");
   const brandName = cfg.brand && f.brand ? f.brand : "";
-  return { verdict: res.outcome, hook: it.hook || HOOKS[res.outcome], barcode: it.barcode, bbox: shot.bbox, scanMode: shot.mode, credit,
+  return { verdict: res.outcome, hook: it.hook || autoHook(it), barcode: it.barcode, bbox: shot.bbox, scanMode: shot.mode, credit,
     foundName: shortName((brandName && !f.name.toLowerCase().startsWith(brandName.toLowerCase()) ? brandName + " " : "") + f.name),
     shortName: shortName(f.name) || "Product", name: f.name || "Product",
     servingText: f.servingText && !/assumed/.test(f.servingText) ? f.servingText : `${r1(f.size)} ${unit} a serving`, occName: occ, target,
     chip: (addedKnown ? n.added_sugars_g : 0) > 0, meta, scores: [{ label: "Glycemic load", value: G[0], color: G[1], n: G[2], basis: "Estimated" }, { label: "Label check", value: Q[0], color: Q[1], n: Q[2], basis: "From the label" }],
-    tiles, portions, defIdx, tapIdx, art, sentence, inside: `${Math.round(n.energy_kcal * pm)} kcal per ${def.label} · ${ingS}`, why };
+    tiles, portions, defIdx, tapIdx, fitIdx, brandLine: cfg.brand ? f.brand : "", art, sentence, inside: `${Math.round(n.energy_kcal * pm)} kcal per ${def.label} · ${ingS}`, why };
 }
 function occName(res) { return res.occasion === "snack" ? "snack" : cfg.mealName !== "auto" ? cfg.mealName : (/cereal/.test(res.category) ? "breakfast" : "meal"); }
 function shortName(s) { s = String(s || "").trim(); return s.length > 34 ? s.slice(0, 32).replace(/\s+\S*$/, "") + "…" : s; }
@@ -411,70 +410,163 @@ function scheduleSounds(st, dest, from) {
   return { nodes, base };
 }
 
+// ---------- hooks: a different opening line per video, drawn from a shuffle bag per grade
+const HOOK_POOL = {
+  GOOD: ["Type 2? Here's one that fits your carb target", "Scanning this for a type 2 carb target", "Type 2 grocery check: does this fit?", "Carb check before it goes in the cart", "Type 2? Scan before you buy", "Would you have guessed this one?", "Guess the grade before it shows", "Good, Fair or Poor for type 2? Guess first"],
+  SMALL: ["Type 2? This one fits, if you watch the portion", "Portion check for a type 2 carb target", "Type 2 grocery check: how much fits?", "Fits or not? Watch the portion", "Would you have guessed this one?", "Guess the grade before it shows", "Good, Fair or Poor for type 2? Guess first"],
+  NOT_BEST: ["Type 2? Scan this before it goes in the cart", "How much of this fits a type 2 carb target?", "Before you grab this, scan it", "Type 2? Here's the portion that fits", "Would you have guessed this one?", "Guess the grade before it shows", "Good, Fair or Poor for type 2? Guess first"],
+  COMPARE: ["Type 2? Which one fits better?", "A or B for a type 2 carb target?", "Same aisle, different fit. Guess which", "Which would you pick with type 2?", "Two snacks, one carb target. Guess first"],
+};
+const hookBags = {};
+const guessy = (h) => /guess/i.test(h);
+function nextHook(kind) {
+  const pool = HOOK_POOL[kind].filter((h) => cfg.guess || !guessy(h)); let bag = hookBags[kind] || [];
+  bag = bag.filter((h) => pool.includes(h)); if (!bag.length) { bag = pool.slice(); for (let i = bag.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [bag[i], bag[k]] = [bag[k], bag[i]]; } }
+  const h = bag.pop(); hookBags[kind] = bag; return h;
+}
+function autoHook(it) {
+  const v = it.res && it.res.outcome; if (!HOOK_POOL[v]) return "";
+  if (it._hookV !== v || !it._hook || (!cfg.guess && guessy(it._hook))) { it._hookV = v; it._hook = nextHook(v); }
+  return it._hook;
+}
+
+// ---------- captions: a ready-to-post text per video
+const TAG_POOL = ["#carbcounting", "#bloodsugar", "#prediabetes", "#groceryhaul", "#foodlabel", "#nutritionfacts", "#healthyswaps", "#t2d", "#diabeteslife", "#foodtok", "#snackcheck", "#glycemicload", "#portioncontrol", "#lowcarb", "#diabetesawareness", "#mealprep"];
+function tags() { const p = TAG_POOL.slice(); for (let i = p.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [p[i], p[k]] = [p[k], p[i]]; } return ["#type2diabetes", "#diabetes", "#sopiva"].concat(p.slice(0, 6)).join(" "); }
+const capFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const ABOUT = "Scanned with Sopiva, the diabetes food scanner. Grades are for one person's carb target, not a verdict on the product. General nutrition information, not medical advice.";
+function captionSingle(st) {
+  const d = st.portions[st.defIdx], fit = st.fitIdx >= 0 ? st.portions[st.fitIdx] : null, pct = Math.round(d.net / st.target * 100), name = (st.brandLine ? st.brandLine + " " : "") + st.name;
+  const line = st.verdict === "GOOD" ? `Good for a ${st.target} g ${st.occName} carb target: ${d.net} g net carbs in ${d.label}.`
+    : st.verdict === "SMALL" ? `Fair for a ${st.target} g ${st.occName} carb target: ${d.net} g net carbs in ${d.label}, ${pct}% of the target.`
+    : `Poor fit for a ${st.target} g ${st.occName} carb target at ${d.label} (${d.net} g net carbs).${fit ? ` ${capFirst(fit.label)} fits.` : ""}`;
+  return [st.hook, "", name, line, "", ABOUT, "", tags(), "", st.credit].filter((x, i, a) => x !== undefined && !(x === "" && a[i - 1] === "")).join("\n").trim();
+}
+function captionCompare(cs) {
+  const n = (st) => (st.brandLine ? st.brandLine + " " : "") + st.name, a = cs.a.portions[cs.a.defIdx], b = cs.b.portions[cs.b.defIdx];
+  return [cs.hook, "", `A: ${n(cs.a)} (${a.net} g net carbs in ${a.label})`, `B: ${n(cs.b)} (${b.net} g net carbs in ${b.label})`, cs.winText, "", ABOUT, "", tags(), "", cs.credit].join("\n").trim();
+}
+
+// ---------- jobs: one thing to preview or record (a single product or an A vs B comparison)
+function jobSingle(it) {
+  const st = buildStory(it), o = opts(it);
+  return { kind: "single", key: "s" + it.id, draw: (c, t) => R.draw(c, st, t, o), duration: R.DURATION, cues: R.soundCues(st), duck: [R.T.badge], track: trackFor(it),
+    title: it.f.name || it.barcode, grade: `${R.VERDICT[st.verdict].t1} ${R.VERDICT[st.verdict].t2}`, caption: captionSingle(st),
+    file: `sopiva_${slug(it.f.name)}_${it.res.outcome.toLowerCase()}` };
+}
+const RANK = { GOOD: 0, SMALL: 1, NOT_BEST: 2 };
+function jobCompare(pair) {
+  const [ia, ib] = pair, a = buildStory(ia), b = buildStory(ib);
+  if (!pair.hook) pair.hook = nextHook("COMPARE"); if (!pair.track) pair.track = cfg.music === "random" ? nextTrack() : cfg.music;
+  const na = a.portions[a.defIdx].net, nb = b.portions[b.defIdx].net, qa = a.scores[1].n, qb = b.scores[1].n;
+  let w = RANK[a.verdict] - RANK[b.verdict] || Math.sign(na - nb) || Math.sign(qa - qb); w = w < 0 ? "a" : w > 0 ? "b" : null;
+  const W = w === "a" ? ["A", a, na, nb] : ["B", b, nb, na];
+  const winText = w ? `${W[0]} fits a ${a.target} g ${a.occName} target better: ${W[2]} g vs ${W[3]} g net carbs.` : `Both grade the same for a ${a.target} g ${a.occName} carb target.`;
+  const credit = ia.fromOFF || ib.fromOFF ? "Product data and photos: Open Food Facts contributors · ODbL / CC BY-SA" : "";
+  const cs = { a, b, imgA: ia.photos.front || scanShot(ia).img, imgB: ib.photos.front || scanShot(ib).img, hook: pair.hook, winner: w, winText, credit };
+  return { kind: "compare", key: "c" + ia.id + "-" + ib.id, draw: (c, t) => R.drawCompare(c, cs, t), duration: R.CT.total, cues: R.compareCues(cs), duck: [R.CT.revA, R.CT.win], track: pair.track,
+    title: `${a.shortName} vs ${b.shortName}`, grade: w ? `${W[0]} fits better` : "Same grade", caption: captionCompare(cs), file: `sopiva_compare_${slug(ia.f.name).slice(0, 20)}_vs_${slug(ib.f.name).slice(0, 20)}` };
+}
+const slug = (s) => (s || "product").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+
 // ---------- preview, playback and recording
-const cv = $("#stage"), ctx = cv.getContext("2d"); let playing = null, scrubT = 8.0;
+const cv = $("#stage"), ctx = cv.getContext("2d"); let playing = null, scrubT = 8.0, pv = null;   // pv: null = selected product, or a pair
 function opts(it) { const sh = scanShot(it); return { photo: sh.img, front: it.photos.front || it.photos.mine, headerArt: cfg.art, profileLabel: cfg.profile || "Type 2 diabetes" }; }
+function currentJob() { if (pv && pv.every((i) => items.includes(i) && GRADED(i.res))) return jobCompare(pv); pv = null; return sel && GRADED(sel.res) ? jobSingle(sel) : null; }
 function drawPreview(t = scrubT) {
-  ctx.fillStyle = "#0F3A24"; ctx.fillRect(0, 0, cv.width, cv.height);
-  if (!sel || !GRADED(sel.res)) { ctx.fillStyle = "#FBF6EC"; ctx.font = "600 40px Outfit, system-ui"; ctx.textAlign = "center";
+  ctx.fillStyle = "#0F3A24"; ctx.fillRect(0, 0, cv.width, cv.height); const job = currentJob();
+  if (!job) { ctx.fillStyle = "#FBF6EC"; ctx.font = "600 40px Outfit, system-ui"; ctx.textAlign = "center";
     ctx.fillText(sel ? "No grade yet for this product" : "Add product photos to begin", 540, 920); ctx.font = "400 30px system-ui"; ctx.fillStyle = "#CFE5CB";
     ctx.fillText(sel ? "Fix the numbers on its card" : "Barcode photos work best", 540, 980); return; }
-  sel._story = buildStory(sel); R.draw(ctx, sel._story, t, opts(sel));
+  $("#scrub").max = job.duration; job.draw(ctx, Math.min(t, job.duration));
 }
 function stopPlay() { if (playing) { playing.stop = true; (playing.nodes || []).forEach((n) => { try { n.stop(); } catch (e) {} }); playing = null; } $("#play").textContent = "Play"; }
+function scheduleCues(cues, dest, from) {
+  const a = audio(), nodes = [], base = a.currentTime + 0.05;
+  for (const c of cues) { if (c.t < from) continue; const s = a.createBufferSource(); s.buffer = BUF[c.s]; const g = a.createGain(); g.gain.value = c.g; s.connect(g).connect(dest); s.start(base + (c.t - from)); nodes.push(s); }
+  return nodes;
+}
+function startAudio(job, dest, from) {
+  const a = audio(), b = bus(dest); let nodes = cfg.sound ? scheduleCues(job.cues, b, from) : [];
+  return nodes.concat(SopivaMusic.scheduleMusic(a, b, job.track, a.currentTime + 0.05, from, job.duration, +cfg.musicVol, job.duck));
+}
 function play() {
-  if (playing) return stopPlay(); if (!sel || !GRADED(sel.res)) return;
-  const st = buildStory(sel), o = opts(sel); const from = scrubT >= R.DURATION - 0.1 ? 0 : scrubT; let nodes = [];
-  { const a = audio(); a.resume(); const b = bus(a.destination); if (cfg.sound) nodes = scheduleSounds(st, b, from).nodes;
-    nodes = nodes.concat(SopivaMusic.scheduleMusic(a, b, trackFor(sel), a.currentTime + 0.05, from, R.DURATION, +cfg.musicVol, [R.T.badge])); }
-  const p = { stop: false, nodes }; playing = p; $("#play").textContent = "Pause"; const t0 = NOW() + 50;
-  const loop = () => { if (p.stop) return; const t = Math.max(0, from + (NOW() - t0) / 1000); scrubT = Math.min(t, R.DURATION); R.draw(ctx, st, scrubT, o); $("#scrub").value = scrubT;
-    if (t < R.DURATION) requestAnimationFrame(loop); else stopPlay(); };
+  if (playing) return stopPlay(); const job = currentJob(); if (!job) return;
+  const from = scrubT >= job.duration - 0.1 ? 0 : scrubT; const a = audio(); a.resume();
+  const p = { stop: false, nodes: startAudio(job, a.destination, from) }; playing = p; $("#play").textContent = "Pause"; const t0 = NOW() + 50;
+  const loop = () => { if (p.stop) return; const t = Math.max(0, from + (NOW() - t0) / 1000); scrubT = Math.min(t, job.duration); job.draw(ctx, scrubT); $("#scrub").value = scrubT;
+    if (t < job.duration) requestAnimationFrame(loop); else stopPlay(); };
   requestAnimationFrame(loop);
 }
 function pickMime(withAudio) {
   const list = withAudio ? ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"] : ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
   return list.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
 }
-async function record(it) {
-  stopPlay(); select(it); await document.fonts.ready;
-  const st = buildStory(it), o = opts(it); const stream = cv.captureStream(30); let snd = null;
-  const track = trackFor(it); if (cfg.sound || track !== "none") { const a = audio(); await a.resume(); const dest = a.createMediaStreamDestination(); stream.addTrack(dest.stream.getAudioTracks()[0]); snd = dest; }
+async function recordJob(job) {
+  stopPlay(); await document.fonts.ready;
+  const stream = cv.captureStream(30); let snd = null;
+  if (cfg.sound || job.track !== "none") { const a = audio(); await a.resume(); snd = a.createMediaStreamDestination(); stream.addTrack(snd.stream.getAudioTracks()[0]); }
   const mime = pickMime(!!snd); if (!mime) throw new Error("This browser can't record video. Use Chrome or Safari on the Mac.");
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12e6, audioBitsPerSecond: 160000 }); const chunks = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data); const done = new Promise((r) => (rec.onstop = r));
-  R.draw(ctx, st, 0, o); rec.start(500); let mnodes = [];
-  if (snd) { const b = bus(snd); if (cfg.sound) scheduleSounds(st, b, 0); mnodes = SopivaMusic.scheduleMusic(audio(), b, track, audio().currentTime + 0.05, 0, R.DURATION, +cfg.musicVol, [R.T.badge]); }
-  const t0 = NOW() + 50; const bar = $("#progress");
-  await new Promise((resolve) => { const loop = () => { const t = Math.max(0, (NOW() - t0) / 1000); R.draw(ctx, st, Math.min(t, R.DURATION), o); bar.value = Math.min(1, t / R.DURATION);
-    if (t < R.DURATION + 0.15) requestAnimationFrame(loop); else resolve(); }; requestAnimationFrame(loop); });
-  rec.stop(); await done; stream.getTracks().forEach((t) => t.stop()); mnodes.forEach((n) => { try { n.stop(); } catch (e) {} }); bar.value = 0;
-  const ext = mime.includes("mp4") ? "mp4" : "webm"; const blob = new Blob(chunks, { type: mime.split(";")[0] });
-  const slug = (it.f.name || "product").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
-  addOutput(it, blob, `sopiva_${slug}_${it.res.outcome.toLowerCase()}.${ext}`, ext);
+  job.draw(ctx, 0); rec.start(500); const nodes = snd ? startAudio(job, snd, 0) : [];
+  const t0 = NOW() + 50, bar = $("#progress"), D = job.duration;
+  await new Promise((resolve) => { const loop = () => { const t = Math.max(0, (NOW() - t0) / 1000); job.draw(ctx, Math.min(t, D)); bar.value = Math.min(1, t / D);
+    if (t < D + 0.15) requestAnimationFrame(loop); else resolve(); }; requestAnimationFrame(loop); });
+  rec.stop(); await done; stream.getTracks().forEach((t) => t.stop()); nodes.forEach((n) => { try { n.stop(); } catch (e) {} }); bar.value = 0;
+  const ext = mime.includes("mp4") ? "mp4" : "webm";
+  addOutput(job, new Blob(chunks, { type: mime.split(";")[0] }), ext);
 }
+async function record(it) { pv = null; select(it); return recordJob(jobSingle(it)); }
 let busy = false;
-async function renderMany(list) {
+async function renderJobs(make, n, label) {
   if (busy) return; busy = true; document.body.classList.add("busy");
-  try { for (const it of list) { $("#status").textContent = `Recording ${list.indexOf(it) + 1} of ${list.length}: ${it.f.name || it.barcode}. Keep this tab in front.`; await record(it); }
-    $("#status").textContent = `Done: ${list.length} video${list.length > 1 ? "s" : ""} ready below.`; }
+  try { for (let i = 0; i < n; i++) { const job = make(i); $("#status").textContent = `Recording ${i + 1} of ${n}: ${job.title}. Keep this tab in front.`; await recordJob(job); }
+    $("#status").textContent = `Done: ${n} ${label}${n > 1 ? "s" : ""} ready below, each with a caption file.`; }
   catch (e) { $("#status").textContent = e.message || String(e); }
-  busy = false; document.body.classList.remove("busy");
+  busy = false; document.body.classList.remove("busy"); updateCounts();
 }
+function renderMany(list) { return renderJobs((i) => { pv = null; select(list[i]); return jobSingle(list[i]); }, list.length, "video"); }
 function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 1000); }
 const outputs = [];
-function addOutput(it, blob, name, ext) {
-  outputs.push({ blob, name }); const li = document.createElement("li"); const v = document.createElement("video"); v.src = URL.createObjectURL(blob); v.muted = true; v.playsInline = true; v.loop = true;
+async function saveOutput(o) { download(o.blob, o.name); await new Promise((r) => setTimeout(r, 350)); download(new Blob([o.caption + "\n"], { type: "text/plain" }), o.name.replace(/\.\w+$/, ".txt")); }
+function addOutput(job, blob, ext) {
+  const o = { blob, name: `${job.file}.${ext}`, caption: job.caption }; outputs.push(o);
+  const li = document.createElement("li"); const v = document.createElement("video"); v.src = URL.createObjectURL(blob); v.muted = true; v.playsInline = true; v.loop = true;
   v.addEventListener("mouseenter", () => v.play()); v.addEventListener("mouseleave", () => v.pause());
-  const m = document.createElement("div"); const t = document.createElement("strong"); t.textContent = it.f.name || it.barcode;
-  const s = document.createElement("span"); s.textContent = `${R.VERDICT[it.res.outcome].t1} ${R.VERDICT[it.res.outcome].t2} · ${TRACK_NAME[trackFor(it)]} · ${(blob.size / 1e6).toFixed(1)} MB · ${ext.toUpperCase()}`;
-  const b = document.createElement("button"); b.textContent = "Download"; b.className = "ghost"; b.onclick = () => download(blob, name);
-  m.append(t, s, b); li.append(v, m); $("#outs").prepend(li); $("#outwrap").hidden = false;
+  const m = document.createElement("div"); const t = document.createElement("strong"); t.textContent = job.title;
+  const s = document.createElement("span"); s.textContent = `${job.grade} · ${TRACK_NAME[job.track] || "No music"} · ${(blob.size / 1e6).toFixed(1)} MB · ${ext.toUpperCase()}`;
+  const row = document.createElement("p"); row.className = "orow";
+  const b = document.createElement("button"); b.textContent = "Download"; b.className = "ghost"; b.title = "Video and its caption file"; b.onclick = () => saveOutput(o);
+  const cp = document.createElement("button"); cp.textContent = "Copy caption"; cp.className = "ghost";
+  cp.onclick = async () => { try { await navigator.clipboard.writeText(o.caption); cp.textContent = "Copied"; } catch (e) { cp.textContent = "Copy failed"; } setTimeout(() => (cp.textContent = "Copy caption"), 1500); };
+  row.append(b, cp); m.append(t, s, row); li.append(v, m); $("#outs").prepend(li); $("#outwrap").hidden = false;
   $("#fmt").textContent = ext === "mp4" ? "" : "This browser recorded WebM. Instagram needs MP4: use Chrome 126 or later, or Safari.";
 }
 
+// ---------- comparisons: pick two, or pair automatically within the same kind of food
+function graded() { return items.filter((i) => GRADED(i.res)); }
+function checked() { return graded().filter((i) => i.cmp); }
+function autoPairs(list) {
+  const pairs = [], left = new Set(list), groupBy = (f) => { const g = {}; for (const it of left) (g[f(it)] = g[f(it)] || []).push(it); return Object.values(g); };
+  const take = (group) => { group.sort((x, y) => RANK[x.res.outcome] - RANK[y.res.outcome] || x.res.usual_portion_net_carbs_g - y.res.usual_portion_net_carbs_g);
+    while (group.length >= 2) { const a = group.shift(), b = group.pop(); pairs.push([a, b]); left.delete(a); left.delete(b); } };
+  groupBy((it) => it.res.category).forEach(take);
+  groupBy((it) => it.res.occasion + "|" + it.res.target_g).forEach(take);
+  return pairs;
+}
+function comparePairs() {
+  const c = checked();
+  if (c.length === 2) { if (c[0].res.occasion !== c[1].res.occasion) return { err: "These two use different targets (one is a meal, one a snack). Pick two snacks or two meal foods." }; return { pairs: [c] }; }
+  const pairs = autoPairs(c.length > 2 ? c : graded());
+  return pairs.length ? { pairs } : { err: "Need two graded products of the same kind (both snacks or both meal foods). Fetch a category, or tick Compare on two cards." };
+}
+function previewCompare() { const r = comparePairs(); if (r.err) { $("#status").textContent = r.err; return; } stopPlay(); pv = r.pairs[0]; scrubT = 0; drawPreview(); play(); }
+function makeCompares() { const r = comparePairs(); if (r.err) { $("#status").textContent = r.err; return; }
+  renderJobs((i) => { pv = r.pairs[i]; return jobCompare(r.pairs[i]); }, r.pairs.length, "comparison"); }
+
 // ---------- cards
-function select(it) { sel = it; document.querySelectorAll(".card").forEach((c) => c.classList.toggle("on", +c.dataset.id === it.id)); stopPlay(); drawPreview(); }
+function select(it) { pv = null; sel = it; document.querySelectorAll(".card").forEach((c) => c.classList.toggle("on", +c.dataset.id === it.id)); stopPlay(); drawPreview(); }
 function verdictLine(it) {
   const r = it.res; if (!r) return ["wait", "Waiting for product data"];
   if (GRADED(r)) { const V = R.VERDICT[r.outcome]; return [r.outcome.toLowerCase(), `${V.t1} ${V.t2} · ${Math.round(r.usual_portion_net_carbs_g)} g net carbs vs ${r.target_g} g ${occName(r)} target`]; }
@@ -486,10 +578,10 @@ function renderCard(it) {
   c.innerHTML = `<div class="top"><img alt=""><div class="hd"><div class="row"><input class="bc" inputmode="numeric" placeholder="Barcode" aria-label="Barcode"><button class="ghost look">Look up</button></div>
   <div class="row"><input class="q" placeholder="Or find by name" aria-label="Find by name"><button class="ghost find">Find</button></div><ul class="hits"></ul>
   <p class="st"></p><p class="vd"><i></i><span></span></p></div></div>
-  <label class="hook">Hook text on the video<input class="hk" maxlength="70"></label>
+  <label class="hook">Hook text on the video<span class="hkrow"><input class="hk" maxlength="70"><button class="ghost nh" type="button" title="Pick another hook">New hook</button></span></label>
   <details><summary>Label numbers, per serving</summary><div class="grid"></div></details>
   <div class="two"><label class="hook">Music<select class="mus"></select></label><label class="hook">Scan shot<select class="shot"><option value="barcode">Barcode on the pack</option><option value="front">Front photo</option><option value="label">Nutrition label photo</option><option value="mine">My photo</option></select></label></div>
-  <div class="acts"><button class="pv">Preview</button><button class="rd">Make video</button><label class="ghost fr">Front photo<input type="file" accept="image/*" hidden></label><button class="ghost rm">Remove</button></div>`;
+  <div class="acts"><button class="pv">Preview</button><button class="rd">Make video</button><label class="ghost cmp"><input type="checkbox"> Compare</label><label class="ghost fr">Front photo<input type="file" accept="image/*" hidden></label><button class="ghost rm">Remove</button></div>`;
   if (it.url) $("img", c).src = it.url; const g = $(".grid", c);
   for (const [k, lab, type, span] of FIELDS) {
     const l = document.createElement("label"); l.style.gridColumn = `span ${span}`; l.append(document.createTextNode(lab)); let el;
@@ -510,6 +602,8 @@ function renderCard(it) {
   { const ms = $(".mus", c); for (const [v, l] of [["auto", "Studio setting"]].concat(SopivaMusic.STYLES)) { const o = document.createElement("option"); o.value = v; o.textContent = l; ms.append(o); }
     ms.addEventListener("change", (e) => { it.music = e.target.value; stopPlay(); refreshCard(it); }); }
   $(".shot", c).addEventListener("change", (e) => { it.shot = e.target.value; refreshCard(it); if (sel === it) drawPreview(); });
+  $(".nh", c).onclick = () => { it.hookEdited = false; it._hook = null; evaluate(it); refreshCard(it); if (sel === it) drawPreview(); };
+  $(".cmp input", c).addEventListener("change", (e) => { it.cmp = e.target.checked; updateCounts(); });
   $(".hk", c).addEventListener("input", (e) => { it.hook = e.target.value; it.hookEdited = true; if (sel === it) drawPreview(); });
   $(".fr input", c).addEventListener("change", async (e) => { const file = e.target.files[0]; if (!file) return; try { it.photos.front = await loadImage(file); it.frontOFF = false; if (sel === it) drawPreview(); } catch (er) { it.status = er.message; refreshCard(it); } });
   $("#cards").append(c); refreshCard(it, true);
@@ -528,7 +622,8 @@ function refreshCard(it, fields) {
   if (fields) c.querySelectorAll("[data-k]").forEach((el) => { el.value = it.f[el.dataset.k] ?? ""; });
   updateCounts();
 }
-function updateCounts() { const n = items.filter((i) => GRADED(i.res)).length; $("#all").textContent = n ? `Make all ${n} videos` : "Make all videos"; $("#all").disabled = !n || busy; $("#empty").hidden = items.length > 0; }
+function updateCounts() { const n = items.filter((i) => GRADED(i.res)).length;
+  { const c = items.filter((i) => GRADED(i.res) && i.cmp).length, cb = $("#cmp"); if (cb) { cb.textContent = c === 2 ? "Compare the 2 ticked" : c > 2 ? `Pair ${c} ticked` : "Make comparisons"; cb.disabled = n < 2 || busy; $("#cmpPrev").disabled = n < 2; } } $("#all").textContent = n ? `Make all ${n} videos` : "Make all videos"; $("#all").disabled = !n || busy; $("#empty").hidden = items.length > 0; }
 
 // ---------- wiring
 const dz = $("#drop"), fi = $("#files");
@@ -537,16 +632,17 @@ fi.addEventListener("change", () => { addFiles([...fi.files]); fi.value = ""; })
 ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
 dz.addEventListener("drop", (e) => addFiles([...e.dataTransfer.files]));
 $("#play").onclick = play;
-$("#scrub").max = R.DURATION; $("#scrub").addEventListener("input", (e) => { stopPlay(); scrubT = +e.target.value; drawPreview(); });
+R.setGuess(cfg.guess); $("#scrub").max = R.DURATION; $("#scrub").addEventListener("input", (e) => { stopPlay(); scrubT = +e.target.value; drawPreview(); });
 $("#png").onclick = () => { if (!sel || !GRADED(sel.res)) return; cv.toBlob((b) => download(b, `sopiva_${(sel.f.name || "frame").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}_${scrubT.toFixed(1)}s.png`), "image/png"); };
 $("#all").onclick = () => renderMany(items.filter((i) => GRADED(i.res)));
-$("#dlall").onclick = async () => { for (const o of outputs) { download(o.blob, o.name); await new Promise((r) => setTimeout(r, 450)); } };
+$("#cmp").onclick = makeCompares; $("#cmpPrev").onclick = previewCompare;
+$("#dlall").onclick = async () => { for (const o of outputs) { await saveOutput(o); await new Promise((r) => setTimeout(r, 450)); } };
 for (const [v, l] of [["random", "Random, different per video"]].concat(SopivaMusic.STYLES)) { const o = document.createElement("option"); o.value = v; o.textContent = l; $("#music").append(o); }
 for (const [v, l] of RCATS) { const o = document.createElement("option"); o.value = v; o.textContent = l; $("#rcat").append(o); }
 for (let k = 5; k <= 10; k++) { const o = document.createElement("option"); o.value = k; o.textContent = k + " products"; $("#count").append(o); }
 const bind = (id, key, cast = (v) => v) => { const el = $(id); if (el.type === "checkbox") el.checked = !!cfg[key]; else el.value = cfg[key];
-  el.addEventListener(el.type === "checkbox" ? "change" : "input", () => { cfg[key] = el.type === "checkbox" ? el.checked : cast(el.value); saveCfg(); items.forEach((it) => { if (it.res) { evaluate(it); refreshCard(it); } }); drawPreview(); }); };
-bind("#tMeal", "meal", Number); bind("#tSnack", "snack", Number); bind("#mealName", "mealName"); bind("#profile", "profile"); bind("#art", "art"); bind("#sound", "sound"); bind("#brand", "brand"); bind("#music", "music"); bind("#mvol", "musicVol", Number); bind("#count", "count", Number); bind("#rcat", "rcat"); bind("#proxy", "proxy");
+  el.addEventListener(el.type === "checkbox" ? "change" : "input", () => { cfg[key] = el.type === "checkbox" ? el.checked : cast(el.value); saveCfg(); if (key === "guess") { R.setGuess(cfg.guess); stopPlay(); } items.forEach((it) => { if (it.res) { evaluate(it); refreshCard(it); } }); drawPreview(); }); };
+bind("#tMeal", "meal", Number); bind("#tSnack", "snack", Number); bind("#mealName", "mealName"); bind("#profile", "profile"); bind("#art", "art"); bind("#sound", "sound"); bind("#brand", "brand"); bind("#music", "music"); bind("#mvol", "musicVol", Number); bind("#count", "count", Number); bind("#rcat", "rcat"); bind("#proxy", "proxy"); bind("#guess", "guess");
 $("#rand").onclick = fetchRandom;
 const mp4 = pickMime(true); $("#fmt").textContent = !window.MediaRecorder ? "This browser can't record video. Use Chrome or Safari." : mp4.includes("mp4") ? "" : "This browser records WebM only. Instagram needs MP4: use Chrome 126 or later, or Safari.";
 Promise.all([document.fonts.load('600 150px Outfit', '\u0131'), document.fonts.load('800 30px Outfit'), document.fonts.load('700 20px Outfit')]).catch(() => {}).then(() => document.fonts.ready).then(() => drawPreview());
@@ -567,5 +663,5 @@ const demoImg = demoImage();
 const demo = { id: ++uid, url: demoImg.toDataURL("image/jpeg", 0.8), photos: { mine: demoImg, front: null, label: null }, shot: "mine", bbox: { x: 0.34, y: 0.6, w: 0.36, h: 0.16 }, barcode: "000000000000", status: "Sample product with made-up numbers. Add your photos to replace it.", started: true, hook: "", hookEdited: false,
   f: Object.assign(blankFields(), { name: "Honey Oat Granola", brand: "Sample", cat: "breakfast_cereal", servingText: "1/2 cup (50 g)", size: "50", unit: "g", pack: "340", packUnit: "g", kcal: "230", carbs: "38", fiber: "4", sugars: "12", added: "10", protein: "5", fat: "7", sat: "1", sodium: "95", ingredients: "Whole grain oats, honey, cane sugar, almonds, canola oil, salt", date: "2026-11-27" }) };
 evaluate(demo); items.push(demo); renderCard(demo); select(demo);
-window.__sopiva = { items, buildStory, record, select, drawPreview, decode, barcodeShot, scanShot, fetchRandom, cfg, trackFor, setT: (t) => { scrubT = t; drawPreview(); } };
+window.__sopiva = { items, jobSingle, jobCompare, autoPairs, recordJob, previewCompare, R, buildStory, record, select, drawPreview, decode, barcodeShot, scanShot, fetchRandom, cfg, trackFor, setT: (t) => { scrubT = t; drawPreview(); } };
 }
