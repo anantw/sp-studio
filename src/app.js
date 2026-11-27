@@ -52,10 +52,15 @@ function categoryFromTags(tags) {
 const CAT_LABEL = (k) => k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 // ---------- settings
-const DEF = { meal: 45, snack: 20, mealName: "auto", profile: "Type 2 diabetes", art: "photo", sound: true, brand: true, music: "lofi", musicVol: 0.5, count: 6, rcat: "", proxy: "" };
+const DEF = { meal: 45, snack: 20, mealName: "auto", profile: "Type 2 diabetes", art: "photo", sound: true, brand: true, music: "random", musicVol: 0.5, count: 6, rcat: "", proxy: "" };
 const KEY = "sopiva-video-2";
 let cfg = DEF; try { cfg = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { cfg = Object.assign({}, DEF); }
 const saveCfg = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} };
+// random music per video: a shuffle bag, so a batch uses every track before any repeats
+const TRACKS = SopivaMusic.STYLES.map((s) => s[0]).filter((k) => k !== "none"); let bag = [];
+function nextTrack() { if (!bag.length) { bag = TRACKS.slice(); for (let i = bag.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [bag[i], bag[k]] = [bag[k], bag[i]]; } } return bag.pop(); }
+const TRACK_NAME = Object.fromEntries(SopivaMusic.STYLES);
+function trackFor(it) { if (it.music && it.music !== "auto") return it.music; if (cfg.music !== "random") return cfg.music; if (!it.pick) it.pick = nextTrack(); return it.pick; }
 
 // ---------- barcodes drawn from the number (EAN-13, UPC-A as EAN-13 with a leading 0, EAN-8)
 const EAN_L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"];
@@ -421,7 +426,7 @@ function play() {
   if (playing) return stopPlay(); if (!sel || !GRADED(sel.res)) return;
   const st = buildStory(sel), o = opts(sel); const from = scrubT >= R.DURATION - 0.1 ? 0 : scrubT; let nodes = [];
   { const a = audio(); a.resume(); const b = bus(a.destination); if (cfg.sound) nodes = scheduleSounds(st, b, from).nodes;
-    nodes = nodes.concat(SopivaMusic.scheduleMusic(a, b, cfg.music, a.currentTime + 0.05, from, R.DURATION, +cfg.musicVol, [R.T.badge])); }
+    nodes = nodes.concat(SopivaMusic.scheduleMusic(a, b, trackFor(sel), a.currentTime + 0.05, from, R.DURATION, +cfg.musicVol, [R.T.badge])); }
   const p = { stop: false, nodes }; playing = p; $("#play").textContent = "Pause"; const t0 = NOW() + 50;
   const loop = () => { if (p.stop) return; const t = Math.max(0, from + (NOW() - t0) / 1000); scrubT = Math.min(t, R.DURATION); R.draw(ctx, st, scrubT, o); $("#scrub").value = scrubT;
     if (t < R.DURATION) requestAnimationFrame(loop); else stopPlay(); };
@@ -434,12 +439,12 @@ function pickMime(withAudio) {
 async function record(it) {
   stopPlay(); select(it); await document.fonts.ready;
   const st = buildStory(it), o = opts(it); const stream = cv.captureStream(30); let snd = null;
-  if (cfg.sound || cfg.music !== "none") { const a = audio(); await a.resume(); const dest = a.createMediaStreamDestination(); stream.addTrack(dest.stream.getAudioTracks()[0]); snd = dest; }
+  const track = trackFor(it); if (cfg.sound || track !== "none") { const a = audio(); await a.resume(); const dest = a.createMediaStreamDestination(); stream.addTrack(dest.stream.getAudioTracks()[0]); snd = dest; }
   const mime = pickMime(!!snd); if (!mime) throw new Error("This browser can't record video. Use Chrome or Safari on the Mac.");
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 12e6, audioBitsPerSecond: 160000 }); const chunks = [];
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data); const done = new Promise((r) => (rec.onstop = r));
   R.draw(ctx, st, 0, o); rec.start(500); let mnodes = [];
-  if (snd) { const b = bus(snd); if (cfg.sound) scheduleSounds(st, b, 0); mnodes = SopivaMusic.scheduleMusic(audio(), b, cfg.music, audio().currentTime + 0.05, 0, R.DURATION, +cfg.musicVol, [R.T.badge]); }
+  if (snd) { const b = bus(snd); if (cfg.sound) scheduleSounds(st, b, 0); mnodes = SopivaMusic.scheduleMusic(audio(), b, track, audio().currentTime + 0.05, 0, R.DURATION, +cfg.musicVol, [R.T.badge]); }
   const t0 = NOW() + 50; const bar = $("#progress");
   await new Promise((resolve) => { const loop = () => { const t = Math.max(0, (NOW() - t0) / 1000); R.draw(ctx, st, Math.min(t, R.DURATION), o); bar.value = Math.min(1, t / R.DURATION);
     if (t < R.DURATION + 0.15) requestAnimationFrame(loop); else resolve(); }; requestAnimationFrame(loop); });
@@ -462,7 +467,7 @@ function addOutput(it, blob, name, ext) {
   outputs.push({ blob, name }); const li = document.createElement("li"); const v = document.createElement("video"); v.src = URL.createObjectURL(blob); v.muted = true; v.playsInline = true; v.loop = true;
   v.addEventListener("mouseenter", () => v.play()); v.addEventListener("mouseleave", () => v.pause());
   const m = document.createElement("div"); const t = document.createElement("strong"); t.textContent = it.f.name || it.barcode;
-  const s = document.createElement("span"); s.textContent = `${R.VERDICT[it.res.outcome].t1} ${R.VERDICT[it.res.outcome].t2} · ${(blob.size / 1e6).toFixed(1)} MB · ${ext.toUpperCase()}`;
+  const s = document.createElement("span"); s.textContent = `${R.VERDICT[it.res.outcome].t1} ${R.VERDICT[it.res.outcome].t2} · ${TRACK_NAME[trackFor(it)]} · ${(blob.size / 1e6).toFixed(1)} MB · ${ext.toUpperCase()}`;
   const b = document.createElement("button"); b.textContent = "Download"; b.className = "ghost"; b.onclick = () => download(blob, name);
   m.append(t, s, b); li.append(v, m); $("#outs").prepend(li); $("#outwrap").hidden = false;
   $("#fmt").textContent = ext === "mp4" ? "" : "This browser recorded WebM. Instagram needs MP4: use Chrome 126 or later, or Safari.";
@@ -483,7 +488,7 @@ function renderCard(it) {
   <p class="st"></p><p class="vd"><i></i><span></span></p></div></div>
   <label class="hook">Hook text on the video<input class="hk" maxlength="70"></label>
   <details><summary>Label numbers, per serving</summary><div class="grid"></div></details>
-  <label class="hook">Scan shot<select class="shot"><option value="barcode">Barcode on the pack</option><option value="front">Front photo</option><option value="label">Nutrition label photo</option><option value="mine">My photo</option></select></label>
+  <div class="two"><label class="hook">Music<select class="mus"></select></label><label class="hook">Scan shot<select class="shot"><option value="barcode">Barcode on the pack</option><option value="front">Front photo</option><option value="label">Nutrition label photo</option><option value="mine">My photo</option></select></label></div>
   <div class="acts"><button class="pv">Preview</button><button class="rd">Make video</button><label class="ghost fr">Front photo<input type="file" accept="image/*" hidden></label><button class="ghost rm">Remove</button></div>`;
   if (it.url) $("img", c).src = it.url; const g = $(".grid", c);
   for (const [k, lab, type, span] of FIELDS) {
@@ -502,6 +507,8 @@ function renderCard(it) {
   $(".find", c).onclick = async () => { const q = $(".q", c).value.trim(); if (!q) return; const ul = $(".hits", c); ul.textContent = "Searching…"; const hits = await searchByName(q); ul.textContent = hits.length ? "" : "No US products found.";
     hits.forEach((h) => { const li = document.createElement("li"); const b = document.createElement("button"); b.className = "ghost"; b.textContent = `${h.product_name}${h.brands ? " · " + h.brands.split(",")[0] : ""}`;
       b.onclick = () => { ul.textContent = ""; it.barcode = h.code; it.bbox = null; fetchProduct(it); }; li.append(b); ul.append(li); }); };
+  { const ms = $(".mus", c); for (const [v, l] of [["auto", "Studio setting"]].concat(SopivaMusic.STYLES)) { const o = document.createElement("option"); o.value = v; o.textContent = l; ms.append(o); }
+    ms.addEventListener("change", (e) => { it.music = e.target.value; stopPlay(); refreshCard(it); }); }
   $(".shot", c).addEventListener("change", (e) => { it.shot = e.target.value; refreshCard(it); if (sel === it) drawPreview(); });
   $(".hk", c).addEventListener("input", (e) => { it.hook = e.target.value; it.hookEdited = true; if (sel === it) drawPreview(); });
   $(".fr input", c).addEventListener("change", async (e) => { const file = e.target.files[0]; if (!file) return; try { it.photos.front = await loadImage(file); it.frontOFF = false; if (sel === it) drawPreview(); } catch (er) { it.status = er.message; refreshCard(it); } });
@@ -515,6 +522,7 @@ function refreshCard(it, fields) {
   [...sh.options].forEach((o) => { o.disabled = !have[o.value]; o.textContent = o.textContent.replace(/ \(none\)$/, "") + (have[o.value] ? "" : " (none)"); });
   if (!have[it.shot]) it.shot = ["mine", "barcode", "front", "label"].find((k) => have[k]) || it.shot; sh.value = it.shot;
   if (!$("img", c).getAttribute("src") && it.url) $("img", c).src = it.url;
+  const ms = $(".mus", c); ms.value = it.music || "auto"; ms.options[0].textContent = "Studio setting: " + TRACK_NAME[trackFor(it)];
   const [cls, txt] = verdictLine(it); $(".vd", c).className = "vd " + cls; $(".vd span", c).textContent = txt;
   $(".rd", c).disabled = !GRADED(it.res); $(".pv", c).disabled = !GRADED(it.res);
   if (fields) c.querySelectorAll("[data-k]").forEach((el) => { el.value = it.f[el.dataset.k] ?? ""; });
@@ -533,7 +541,7 @@ $("#scrub").max = R.DURATION; $("#scrub").addEventListener("input", (e) => { sto
 $("#png").onclick = () => { if (!sel || !GRADED(sel.res)) return; cv.toBlob((b) => download(b, `sopiva_${(sel.f.name || "frame").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}_${scrubT.toFixed(1)}s.png`), "image/png"); };
 $("#all").onclick = () => renderMany(items.filter((i) => GRADED(i.res)));
 $("#dlall").onclick = async () => { for (const o of outputs) { download(o.blob, o.name); await new Promise((r) => setTimeout(r, 450)); } };
-for (const [v, l] of SopivaMusic.STYLES) { const o = document.createElement("option"); o.value = v; o.textContent = l; $("#music").append(o); }
+for (const [v, l] of [["random", "Random, different per video"]].concat(SopivaMusic.STYLES)) { const o = document.createElement("option"); o.value = v; o.textContent = l; $("#music").append(o); }
 for (const [v, l] of RCATS) { const o = document.createElement("option"); o.value = v; o.textContent = l; $("#rcat").append(o); }
 for (let k = 5; k <= 10; k++) { const o = document.createElement("option"); o.value = k; o.textContent = k + " products"; $("#count").append(o); }
 const bind = (id, key, cast = (v) => v) => { const el = $(id); if (el.type === "checkbox") el.checked = !!cfg[key]; else el.value = cfg[key];
@@ -559,5 +567,5 @@ const demoImg = demoImage();
 const demo = { id: ++uid, url: demoImg.toDataURL("image/jpeg", 0.8), photos: { mine: demoImg, front: null, label: null }, shot: "mine", bbox: { x: 0.34, y: 0.6, w: 0.36, h: 0.16 }, barcode: "000000000000", status: "Sample product with made-up numbers. Add your photos to replace it.", started: true, hook: "", hookEdited: false,
   f: Object.assign(blankFields(), { name: "Honey Oat Granola", brand: "Sample", cat: "breakfast_cereal", servingText: "1/2 cup (50 g)", size: "50", unit: "g", pack: "340", packUnit: "g", kcal: "230", carbs: "38", fiber: "4", sugars: "12", added: "10", protein: "5", fat: "7", sat: "1", sodium: "95", ingredients: "Whole grain oats, honey, cane sugar, almonds, canola oil, salt", date: "2026-11-27" }) };
 evaluate(demo); items.push(demo); renderCard(demo); select(demo);
-window.__sopiva = { items, buildStory, record, select, drawPreview, decode, barcodeShot, scanShot, fetchRandom, cfg, setT: (t) => { scrubT = t; drawPreview(); } };
+window.__sopiva = { items, buildStory, record, select, drawPreview, decode, barcodeShot, scanShot, fetchRandom, cfg, trackFor, setT: (t) => { scrubT = t; drawPreview(); } };
 }
