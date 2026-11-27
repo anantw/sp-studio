@@ -1228,17 +1228,36 @@ const RCATS = [["", "Any food or drink"], ["breakfast-cereals", "Breakfast cerea
   ["cereal-bars", "Bars"], ["yogurts", "Yogurt"], ["chocolates", "Chocolate and candy"], ["ice-creams", "Ice cream"], ["breads", "Bread"], ["sodas", "Sodas"],
   ["fruit-juices", "Juices"], ["iced-teas", "Iced tea"], ["nut-butters", "Nut butters"], ["frozen-foods", "Frozen foods"], ["pastas", "Pasta"]];
 const maxPage = {}; let lastSearch = -Infinity;
+// fetch with a timeout; a reply with no CORS header (rate limit, timeout page) surfaces as "Failed to fetch", so name that case
+async function getJSON(url, ms = 20000) {
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), ms);
+  try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "timed out" : /HTTP/.test(e.message) ? e.message : "no readable reply (busy, rate-limited or blocked)"); }
+  finally { clearTimeout(timer); }
+}
+const SORTS = ["unique_scans_n", "popularity_key", "last_modified_t", "created_t", "completeness"];
 async function fetchRandom() {
   const wait = 7000 - (NOW() - lastSearch); if (wait > 0) { $("#status").textContent = `Open Food Facts allows 10 searches a minute. Try again in ${Math.ceil(wait / 1000)} s.`; return; }
-  lastSearch = NOW(); const btn = $("#rand"); btn.disabled = true; $("#status").textContent = "Picking random US products…";
-  const cat = cfg.rcat, n = Math.max(5, Math.min(10, +cfg.count || 6));
-  const url = (page) => `https://world.openfoodfacts.org/api/v2/search?countries_tags_en=united-states&states_tags=en:nutrition-facts-completed,en:ingredients-completed,en:front-photo-selected${cat ? "&categories_tags_en=" + cat : ""}&page_size=50&page=${page}&fields=${OFF_FIELDS}${APP}`;
+  lastSearch = NOW(); const btn = $("#rand"); btn.disabled = true; const say = (m) => { $("#status").textContent = m; };
+  const cat = cfg.rcat, n = Math.max(5, Math.min(10, +cfg.count || 6)), tries = [];
+  const base = "https://world.openfoodfacts.org", F = `&fields=${OFF_FIELDS}${APP}`;
+  // 1: structured search, shallow random page, random sort  2: lighter search  3: legacy category pages (cached by OFF)
+  const page = 1 + Math.floor(Math.random() * Math.min(maxPage[cat] || 5, 8)), sort = SORTS[Math.floor(Math.random() * SORTS.length)];
+  const plans = [
+    [`search (page ${page})`, `${base}/api/v2/search?countries_tags_en=united-states&states_tags=en:nutrition-facts-completed,en:front-photo-selected${cat ? "&categories_tags_en=" + cat : ""}&sort_by=${sort}&page_size=40&page=${page}${F}`],
+    ["light search", `${base}/api/v2/search?countries_tags_en=united-states${cat ? "&categories_tags_en=" + cat : ""}&page_size=24&page=1${F}`],
+    ["category page", `${base}${cat ? "/category/" + cat : ""}/country/united-states/${1 + Math.floor(Math.random() * 3)}.json?page_size=40${F}`],
+  ];
+  let j = null;
+  for (const [name, url] of plans) {
+    say(`Picking random US products… (${name})`);
+    try { j = await getJSON(url); if ((j.products || []).length) break; tries.push(`${name}: no products`); }
+    catch (e) { tries.push(`${name}: ${e.message}`); console.warn("Open Food Facts", name, e.message, url); }
+    j = null; await new Promise((r) => setTimeout(r, 2500));
+  }
   try {
-    const mp = maxPage[cat] || (cat ? 8 : 60); let page = 1 + Math.floor(Math.random() * mp);
-    let r = await fetch(url(page)); let j = r.ok ? await r.json() : null;
-    if (j && j.count) maxPage[cat] = Math.max(1, Math.min(200, Math.ceil(j.count / 50)));
-    if (!j || !(j.products || []).length) { page = 1; r = await fetch(url(1)); j = r.ok ? await r.json() : null; }
-    if (!j) throw new Error("Open Food Facts didn't answer. Wait a minute and try again.");
+    if (!j) throw new Error(`Open Food Facts didn't answer (${tries.join("; ")}). Their search is limited to 10 requests a minute and can be busy: wait a minute and try again. Typing a barcode on a card uses a different, faster endpoint.`);
+    if (j.count) maxPage[cat] = Math.max(1, Math.min(8, Math.ceil(j.count / 40)));
     const have = new Set(items.map((i) => i.barcode));
     const pool = (j.products || []).filter((p) => p.code && (p.product_name_en || p.product_name) && !have.has(p.code));
     for (let i = pool.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [pool[i], pool[k]] = [pool[k], pool[i]]; }
@@ -1247,8 +1266,8 @@ async function fetchRandom() {
     const pick = graded.concat(rest).slice(0, n);
     for (const it of pick) { items.push(it); renderCard(it); loadOffImages(it, it._p); }
     if (pick.length && (!sel || !GRADED(sel.res))) select(pick[0]);
-    $("#status").textContent = pick.length ? `Added ${pick.length} products (${pick.filter((i) => GRADED(i.res)).length} graded). Check the numbers against the pack photos.` : "No new products on that page. Try again.";
-  } catch (e) { $("#status").textContent = e.message || "Search failed."; }
+    say(pick.length ? `Added ${pick.length} products (${pick.filter((i) => GRADED(i.res)).length} graded). Check the numbers against the pack photos.` : "No new products on that page. Try again.");
+  } catch (e) { say(e.message || "Search failed."); }
   updateCounts(); setTimeout(() => { btn.disabled = false; }, 7000);
 }
 function newOffItem(p) {
