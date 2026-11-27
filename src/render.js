@@ -2,14 +2,21 @@
    Screens follow claude/design-reference.md and the result boards in gen_results_v4.py (C-16, C-18). */
 const SopivaRender = (() => {
   const W = 1080, H = 1920, S = 1.8, SW = 390, SH = 844;
-  const PX = (W - SW * S) / 2, PY = 300;
+  const PX = (W - SW * S) / 2, PY = 336;   // phone sits below TikTok's top tabs
   // timeline; with the guess pause on, everything from the result onward moves 1.8 s later
   const GUESS = 1.8;
-  function makeT(guess) { const g = guess ? GUESS : 0;
+  function makeT(guess, short) {
+    // the 7-second cut: quick scan, grade, portion tap, logo; no lookup pause, no guess, no Why sheet
+    if (short) return { detect: 0.8, sheet: 1.05, rows: [1.15, 1.3, 1.45], guess: null, result: 1.9, badge: 2.2, scroll: 2.8, gauge: 3.3, tap: 4.3,
+      back: 99, whyTap: 99, why: 99, end: 5.0, total: 7.5, short: true };
+    const g = guess ? GUESS : 0;
     return { detect: 1.5, sheet: 2.3, rows: [2.65, 3.0, 3.35], guess: guess ? 3.85 : null, result: 3.9 + g, badge: 4.3 + g, scroll: 5.6 + g, gauge: 6.2 + g, tap: 7.5 + g,
       back: 8.6 + g, whyTap: 9.15 + g, why: 9.3 + g, end: 11.9 + g, total: 14.0 + g }; }
-  let T = makeT(true);
-  function setGuess(on) { T = makeT(!!on); }
+  let T = makeT(true, false);
+  const CT_FULL = { guess: 2.0, revA: 3.9, revB: 4.5, win: 6.6, end: 11.2, total: 13.7 }, CT_SHORT = { guess: null, revA: 1.1, revB: 1.5, win: 3.0, end: 5.0, total: 7.3 };
+  let CT = CT_FULL;
+  function setMode(m) { T = makeT(!!m.guess, !!m.short); CT = m.short ? CT_SHORT : CT_FULL; }
+  function setGuess(on) { setMode({ guess: on, short: !!T.short }); }
 
   const C = { forest: "#14482E", forestDeep: "#0F3A24", forestMid: "#1E7A3C", tint: "#E3EFE6", sun: "#F2A33A", sunTint: "#FCEBD3", cream: "#FBF6EC",
     line: "#EFE7D8", ink: "#1B2420", ink2: "#4D5650", ink3: "#6B7069", green: "#1E7A3C", amber: "#8A4B00", red: "#A3241C" };
@@ -102,17 +109,17 @@ const SopivaRender = (() => {
         if (m <= 960 && (!best || m < best[0])) best = [m, a, b]; }
       if (best) lines = [best[1], best[2]];
     }
-    const lh = 68, top = lines.length === 1 ? 150 : 112;
+    const lh = 68, top = lines.length === 1 ? 206 : 168;   // below TikTok's top tabs
     lines.forEach((l, i) => text(ctx, l, W / 2, top + i * lh, f, C.cream, "center"));
     const sy = top + (lines.length - 1) * lh + 66;
     let idx = 0; STEPS.forEach((s, i) => { if (t >= s[0]) idx = i; });
     const fadeIn = prog(t, STEPS[idx][0], STEPS[idx][0] + 0.3);
     ctx.globalAlpha = a * fadeIn;
-    ctx.font = font(600, 34, true); const label = STEPS[idx][1]; const tw = ctx.measureText(label).width;
+    const label = STEPS[idx][1], lf = fitFont(ctx, label, 900, 600, 34, true, 24); ctx.font = lf; const tw = ctx.measureText(label).width;
     const bx = W / 2 - (tw + 64) / 2;
     ctx.beginPath(); ctx.arc(bx + 18, sy - 12, 18, 0, Math.PI * 2); ctx.fillStyle = C.sun; ctx.fill();
     text(ctx, String(idx + 1), bx + 18, sy - 1, font(700, 24, true), C.forestDeep, "center");
-    text(ctx, label, bx + 50, sy, font(600, 34, true), C.sunTint, "left");
+    text(ctx, label, bx + 50, sy, lf, C.sunTint, "left");
     ctx.restore();
   }
   function phoneBody(ctx) {
@@ -162,7 +169,7 @@ const SopivaRender = (() => {
       }
     }
     ctx.fillStyle = "rgba(0,0,0,0.32)"; ctx.fillRect(0, 0, SW, SH);
-    const k = ease(prog(t, 0.3, 1.4)); const start = label ? { x: 65, y: 250, w: 260, h: 360 } : { x: 55, y: 330, w: 280, h: 170 };
+    const k = ease(prog(t, 0.25, T.detect - 0.1)); const start = label ? { x: 65, y: 250, w: 260, h: 360 } : { x: 55, y: 330, w: 280, h: 170 };
     const f = { x: lerp(start.x, target.x, k), y: lerp(start.y, target.y, k), w: lerp(start.w, target.w, k), h: lerp(start.h, target.h, k) };
     // clear window inside the frame
     if (img) { ctx.save(); ctx.beginPath(); ctx.roundRect(f.x, f.y, f.w, f.h, 18); ctx.clip(); const cr = coverRect(img, SW, SH); const z = 1 + 0.04 * prog(t, 0, T.sheet);
@@ -489,9 +496,8 @@ const SopivaRender = (() => {
   }
 
   // ---------- comparison video: two products, one target, "which fits better for you?"
-  const CT = { guess: 2.0, revA: 3.9, revB: 4.5, win: 6.6, end: 11.2, total: 13.7 };
   function compareCues(cs) {
-    return [0, 1, 2].map((i) => ({ t: CT.guess + 0.2 + i * 0.5, s: "neutral_tick", g: 0.7 })).concat([
+    return (CT.guess == null ? [] : [0, 1, 2].map((i) => ({ t: CT.guess + 0.2 + i * 0.5, s: "neutral_tick", g: 0.7 }))).concat([
       { t: CT.revA, s: VERDICT[cs.a.verdict].sound, g: 0.9 }, { t: CT.revB, s: VERDICT[cs.b.verdict].sound, g: 0.9 },
       { t: CT.win, s: "good_choice", g: 0.8 }, { t: CT.end + 1.15, s: "good_choice", g: 0.6 }]);
   }
@@ -503,12 +509,12 @@ const SopivaRender = (() => {
     if (wk > 0) { ctx.save(); ctx.shadowColor = "rgba(242,163,58,0.75)"; ctx.shadowBlur = 50 * wk; rr(ctx, x0 - 6, y0 - 6, w + 12, h + 12, 42, null, C.sun, 8 * Math.min(1, wk)); ctx.restore(); }
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 16; rr(ctx, x0, y0, w, h, 36, "#FFFFFF"); ctx.restore();
     // photo
-    ctx.save(); ctx.beginPath(); ctx.roundRect(x0 + 18, y0 + 18, w - 36, 600, 26); ctx.clip(); ctx.fillStyle = "#F3ECDD"; ctx.fillRect(x0 + 18, y0 + 18, w - 36, 600);
-    if (img) { const cr = coverRect(img, w - 36, 600); ctx.drawImage(img, x0 + 18 + cr.dx, y0 + 18 + cr.dy, img.width * cr.s, img.height * cr.s); } ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x0 + 18, y0 + 18, w - 36, 470, 26); ctx.clip(); ctx.fillStyle = "#F3ECDD"; ctx.fillRect(x0 + 18, y0 + 18, w - 36, 470);
+    if (img) { const cr = coverRect(img, w - 36, 470); ctx.drawImage(img, x0 + 18 + cr.dx, y0 + 18 + cr.dy, img.width * cr.s, img.height * cr.s); } ctx.restore();
     ctx.beginPath(); ctx.arc(x0 + 62, y0 + 62, 32, 0, Math.PI * 2); ctx.fillStyle = C.forest; ctx.fill(); text(ctx, letter, x0 + 62, y0 + 76, font(800, 36, true), "#FFFFFF", "center");
-    const nl = wrap(ctx, st.name, w - 48, 2, font(700, 32, true)); nl.forEach((l, i) => text(ctx, l, x0 + 24, y0 + 664 + i * 36, font(700, 32, true), C.ink));
-    text(ctx, st.brandLine || "", x0 + 24, y0 + 664 + nl.length * 36 + 4, fitFont(ctx, st.brandLine || "", w - 48, 400, 24, false, 18), C.ink2);
-    const vy = y0 + 770, V = VERDICT[st.verdict], r = prog(t, tRev, tRev + 0.45);
+    const nl = wrap(ctx, st.name, w - 48, 2, font(700, 32, true)); nl.forEach((l, i) => text(ctx, l, x0 + 24, y0 + 534 + i * 36, font(700, 32, true), C.ink));
+    text(ctx, st.brandLine || "", x0 + 24, y0 + 534 + nl.length * 36 + 4, fitFont(ctx, st.brandLine || "", w - 48, 400, 24, false, 18), C.ink2);
+    const vy = y0 + 640, V = VERDICT[st.verdict], r = prog(t, tRev, tRev + 0.45);
     if (r < 1) { ctx.save(); ctx.globalAlpha = 1 - r; rr(ctx, x0 + 18, vy, w - 36, 104, 24, "#F3ECDD"); text(ctx, "?", x0 + w / 2, vy + 80, font(800, 76, true), "#C9BEA6", "center"); ctx.restore(); }
     if (r > 0) {
       ctx.save(); ctx.globalAlpha = r; const gr = ctx.createLinearGradient(0, vy, 0, vy + 104); gr.addColorStop(0, V.h1); gr.addColorStop(1, V.h2); rr(ctx, x0 + 18, vy, w - 36, 104, 24, gr);
@@ -534,20 +540,20 @@ const SopivaRender = (() => {
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1;
     if (t < CT.end + 0.35) {
       background(ctx);
-      const st = { hook: cs.hook, steps: [[0, "Two products, one carb target"], [CT.guess, "Your guess: A or B?"], [CT.revA, "Graded for your target"], [CT.win, cs.winner ? "The better fit for you" : "Both close for you"]] };
+      const st = { hook: cs.hook, steps: [[0, "Two products, one carb target"]].concat(CT.guess == null ? [] : [[CT.guess, "Your guess: A or B?"]], [[CT.revA, "Graded for your target"], [CT.win, cs.winShort]]) };
       caption(ctx, st, t);
-      const w = 486, y0 = 330, h = 1250;
-      compareCard(ctx, cs.a, cs.imgA, "A", 36, y0, w, h, t, CT.revA, cs.winner === "a", cs.winner === "b");
-      compareCard(ctx, cs.b, cs.imgB, "B", W - 36 - w, y0, w, h, t, CT.revB, cs.winner === "b", cs.winner === "a");
-      if (t >= CT.guess && t < CT.revA + 0.3) { const k = prog(t, CT.guess, CT.guess + 0.2) * (1 - prog(t, CT.revA - 0.1, CT.revA + 0.3));
+      const w = 440, y0 = 352, h = 1120;   // both cards inside the area TikTok and Reels leave clear
+      compareCard(ctx, cs.a, cs.imgA, "A", 30, y0, w, h, t, CT.revA, cs.winner === "a", cs.winner === "b");
+      compareCard(ctx, cs.b, cs.imgB, "B", 490, y0, w, h, t, CT.revB, cs.winner === "b", cs.winner === "a");
+      if (CT.guess != null && t >= CT.guess && t < CT.revA + 0.3) { const k = prog(t, CT.guess, CT.guess + 0.2) * (1 - prog(t, CT.revA - 0.1, CT.revA + 0.3));
         const n = 3 - Math.floor(clamp((t - CT.guess - 0.2) / 0.5, 0, 2.999)), pk = ((t - CT.guess - 0.2) % 0.5) / 0.5;
-        ctx.save(); ctx.globalAlpha = k; ctx.beginPath(); ctx.arc(W / 2, 1010, 86, 0, Math.PI * 2); ctx.fillStyle = C.sun; ctx.fill();
-        ctx.beginPath(); ctx.arc(W / 2, 1010, 86 + 30 * pk, 0, Math.PI * 2); ctx.strokeStyle = `rgba(242,163,58,${0.6 * (1 - pk)})`; ctx.lineWidth = 5; ctx.stroke();
-        text(ctx, String(n), W / 2, 1048, font(800, 110, true), C.forestDeep, "center"); ctx.restore(); }
+        ctx.save(); ctx.globalAlpha = k; ctx.beginPath(); ctx.arc(480, 1010, 86, 0, Math.PI * 2); ctx.fillStyle = C.sun; ctx.fill();
+        ctx.beginPath(); ctx.arc(480, 1010, 86 + 30 * pk, 0, Math.PI * 2); ctx.strokeStyle = `rgba(242,163,58,${0.6 * (1 - pk)})`; ctx.lineWidth = 5; ctx.stroke();
+        text(ctx, String(n), 480, 1048, font(800, 110, true), C.forestDeep, "center"); ctx.restore(); }
       const fk = prog(t, CT.win + 0.4, CT.win + 0.9);
       if (fk > 0) { ctx.save(); ctx.globalAlpha = fk;
-        wrap(ctx, cs.winText, 980, 2, font(700, 38, true)).forEach((l, i) => text(ctx, l, W / 2, 1650 + i * 46, font(700, 38, true), C.cream, "center"));
-        text(ctx, "Grades are for this carb target, not for the product.", W / 2, 1760, font(400, 24), "rgba(251,246,236,0.7)", "center"); ctx.restore(); }
+        wrap(ctx, cs.winText, 980, 2, font(700, 36, true)).forEach((l, i) => text(ctx, l, W / 2, 1540 + i * 44, font(700, 36, true), C.cream, "center"));
+        text(ctx, "Grades are for this carb target, not for the product.", W / 2, 1650, font(400, 24), "rgba(251,246,236,0.7)", "center"); ctx.restore(); }
     }
     if (t >= CT.end) { ctx.save(); ctx.globalAlpha = clamp(prog(t, CT.end, CT.end + 0.35)); endCard(ctx, t, CT.end); ctx.restore(); }
     credit(ctx, cs, t >= CT.end ? T.end + 1 : 0);
@@ -583,7 +589,17 @@ const SopivaRender = (() => {
     return c;
   }
 
-  return { draw, drawCompare, W, H, VERDICT, soundCues, compareCues, setGuess, CT,
-    get DURATION() { return T.total; }, get T() { return T; } };
+  // ---------- preview-only overlay: where TikTok, Reels and Shorts draw their own buttons and captions (approximate)
+  function safeZones(ctx) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const zones = [[0, 0, W, 150, "Top tabs and status bar"], [0, 1500, W, H - 1500, "Caption, account name and sound"], [930, 640, W - 930, 860, "Like, comment, share"]];
+    ctx.fillStyle = "rgba(220,40,60,0.28)"; ctx.strokeStyle = "rgba(255,90,110,0.95)"; ctx.lineWidth = 4; ctx.setLineDash([16, 10]);
+    for (const [x, y, w, h, lab] of zones) { ctx.fillRect(x, y, w, h); ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+      ctx.save(); ctx.setLineDash([]); ctx.font = font(700, 28); ctx.fillStyle = "#FFFFFF"; ctx.textAlign = "center"; ctx.shadowColor = "rgba(0,0,0,0.8)"; ctx.shadowBlur = 8;
+      if (w < 300) { ctx.translate(x + w / 2, y + h / 2); ctx.rotate(-Math.PI / 2); ctx.fillText(lab, 0, 10); } else ctx.fillText(lab, x + w / 2, y + h / 2 + 10); ctx.restore(); }
+    ctx.restore();
+  }
+  return { draw, drawCompare, safeZones, W, H, VERDICT, soundCues, compareCues, setGuess, setMode,
+    get CT() { return CT; }, get DURATION() { return T.total; }, get T() { return T; } };
 })();
 if (typeof module !== "undefined") module.exports = SopivaRender;

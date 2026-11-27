@@ -116,7 +116,9 @@ footer{grid-column:1/-1;color:var(--ink2);font-size:13px;line-height:1.6;border-
       <label style="grid-column:span 2">Header picture<select id="art"><option value="pack">Portion drawing (v1 design)</option><option value="photo">Product photo (front photo if added)</option></select></label>
       <label>Music<select id="music"></select></label>
       <label>Music volume<input id="mvol" type="range" min="0" max="1" step="0.05"></label>
-      <label class="ck"><input id="guess" type="checkbox">"Your guess?" countdown before the grade</label>
+      <label style="grid-column:span 2">Video length<select id="length"><option value="full">Full (14 to 16 s)</option><option value="short">Short cut (7 s, for Shorts and Stories)</option><option value="both">Both: full and 7 s for every product</option></select></label>
+      <label class="ck"><input id="guess" type="checkbox">"Your guess?" countdown before the grade (full length)</label>
+      <label class="ck"><input id="safe" type="checkbox">Show TikTok and Reels safe zones in the preview (never in the video)</label>
       <label class="ck"><input id="sound" type="checkbox">App result sounds in the video</label>
       <label class="ck"><input id="brand" type="checkbox">Show the brand name on screen</label>
     </div>
@@ -125,7 +127,7 @@ footer{grid-column:1/-1;color:var(--ink2);font-size:13px;line-height:1.6;border-
   </details>
   <div id="outwrap" hidden><div class="ctl"><h3 style="flex:1;font-size:18px">Finished videos</h3><button id="dlall" class="ghost">Download all</button></div><ul id="outs"></ul></div>
 </aside>
-<footer>Each video takes 14 to 16 seconds to record, in real time; keep this tab in front while it records. Numbers and photos come from Open Food Facts contributors (data ODbL, photos CC BY-SA; the small credit line on each video covers this) and can be wrong or out of date: check each card against the pack photo before you post. Music is generated in code, so it is free to use. The screens are drawn to match the app's current design, so these are demo clips: don't upload them as App Store previews, which Apple requires to be real screen captures.</footer>
+<footer>Each video records in real time (7 to 16 seconds); a cover image and a caption file come with it; keep this tab in front while it records. Numbers and photos come from Open Food Facts contributors (data ODbL, photos CC BY-SA; the small credit line on each video covers this) and can be wrong or out of date: check each card against the pack photo before you post. Music is generated in code, so it is free to use. The screens are drawn to match the app's current design, so these are demo clips: don't upload them as App Store previews, which Apple requires to be real screen captures.</footer>
 </main>
 <script>@@ZXING@@</script>
 <script>@@ENGINE@@</script>

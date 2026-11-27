@@ -52,7 +52,7 @@ function categoryFromTags(tags) {
 const CAT_LABEL = (k) => k.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 // ---------- settings
-const DEF = { meal: 45, snack: 20, mealName: "auto", profile: "Type 2 diabetes", art: "photo", sound: true, brand: true, music: "random", guess: true, musicVol: 0.5, count: 6, rcat: "", proxy: "" };
+const DEF = { meal: 45, snack: 20, mealName: "auto", profile: "Type 2 diabetes", art: "photo", sound: true, brand: true, music: "random", guess: true, length: "full", safe: true, musicVol: 0.5, count: 6, rcat: "", proxy: "" };
 const KEY = "sopiva-video-2";
 let cfg = DEF; try { cfg = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { cfg = Object.assign({}, DEF); }
 const saveCfg = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} };
@@ -467,7 +467,7 @@ function captionCompare(cs) {
 // ---------- jobs: one thing to preview or record (a single product or an A vs B comparison)
 function jobSingle(it) {
   const st = buildStory(it), o = opts(it);
-  return { kind: "single", key: "s" + it.id, draw: (c, t) => R.draw(c, st, t, o), duration: R.DURATION, cues: R.soundCues(st), duck: [R.T.badge], track: trackFor(it),
+  return { kind: "single", key: "s" + it.id, draw: (c, t) => R.draw(c, st, t, o), duration: R.DURATION, coverT: R.T.result + 1.75, cues: R.soundCues(st), duck: [R.T.badge], track: trackFor(it),
     title: it.f.name || it.barcode, grade: `${R.VERDICT[st.verdict].t1} ${R.VERDICT[st.verdict].t2}`, caption: captionSingle(st),
     file: `sopiva_${slug(it.f.name)}_${it.res.outcome.toLowerCase()}` };
 }
@@ -480,8 +480,9 @@ function jobCompare(pair) {
   const W = w === "a" ? ["A", a, na, nb] : ["B", b, nb, na];
   const winText = w ? `${W[0]} fits a ${a.target} g ${a.occName} target better: ${W[2]} g vs ${W[3]} g net carbs.` : `Both grade the same for a ${a.target} g ${a.occName} carb target.`;
   const credit = ia.fromOFF || ib.fromOFF ? "Product data and photos: Open Food Facts contributors · ODbL / CC BY-SA" : "";
-  const cs = { a, b, imgA: ia.photos.front || scanShot(ia).img, imgB: ib.photos.front || scanShot(ib).img, hook: pair.hook, winner: w, winText, credit };
-  return { kind: "compare", key: "c" + ia.id + "-" + ib.id, draw: (c, t) => R.drawCompare(c, cs, t), duration: R.CT.total, cues: R.compareCues(cs), duck: [R.CT.revA, R.CT.win], track: pair.track,
+  const winShort = w ? `${W[0]} fits your ${a.target} g ${a.occName} target better` : "Both grade the same for your target";
+  const cs = { winShort, a, b, imgA: ia.photos.front || scanShot(ia).img, imgB: ib.photos.front || scanShot(ib).img, hook: pair.hook, winner: w, winText, credit };
+  return { kind: "compare", key: "c" + ia.id + "-" + ib.id, draw: (c, t) => R.drawCompare(c, cs, t), duration: R.CT.total, coverT: R.CT.win + 1.0, cues: R.compareCues(cs), duck: [R.CT.revA, R.CT.win], track: pair.track,
     title: `${a.shortName} vs ${b.shortName}`, grade: w ? `${W[0]} fits better` : "Same grade", caption: captionCompare(cs), file: `sopiva_compare_${slug(ia.f.name).slice(0, 20)}_vs_${slug(ib.f.name).slice(0, 20)}` };
 }
 const slug = (s) => (s || "product").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
@@ -495,7 +496,7 @@ function drawPreview(t = scrubT) {
   if (!job) { ctx.fillStyle = "#FBF6EC"; ctx.font = "600 40px Outfit, system-ui"; ctx.textAlign = "center";
     ctx.fillText(sel ? "No grade yet for this product" : "Add product photos to begin", 540, 920); ctx.font = "400 30px system-ui"; ctx.fillStyle = "#CFE5CB";
     ctx.fillText(sel ? "Fix the numbers on its card" : "Barcode photos work best", 540, 980); return; }
-  $("#scrub").max = job.duration; job.draw(ctx, Math.min(t, job.duration));
+  $("#scrub").max = job.duration; job.draw(ctx, Math.min(t, job.duration)); if (cfg.safe) R.safeZones(ctx);
 }
 function stopPlay() { if (playing) { playing.stop = true; (playing.nodes || []).forEach((n) => { try { n.stop(); } catch (e) {} }); playing = null; } $("#play").textContent = "Play"; }
 function scheduleCues(cues, dest, from) {
@@ -511,7 +512,7 @@ function play() {
   if (playing) return stopPlay(); const job = currentJob(); if (!job) return;
   const from = scrubT >= job.duration - 0.1 ? 0 : scrubT; const a = audio(); a.resume();
   const p = { stop: false, nodes: startAudio(job, a.destination, from) }; playing = p; $("#play").textContent = "Pause"; const t0 = NOW() + 50;
-  const loop = () => { if (p.stop) return; const t = Math.max(0, from + (NOW() - t0) / 1000); scrubT = Math.min(t, job.duration); job.draw(ctx, scrubT); $("#scrub").value = scrubT;
+  const loop = () => { if (p.stop) return; const t = Math.max(0, from + (NOW() - t0) / 1000); scrubT = Math.min(t, job.duration); job.draw(ctx, scrubT); if (cfg.safe) R.safeZones(ctx); $("#scrub").value = scrubT;
     if (t < job.duration) requestAnimationFrame(loop); else stopPlay(); };
   requestAnimationFrame(loop);
 }
@@ -532,32 +533,41 @@ async function recordJob(job) {
     if (t < D + 0.15) requestAnimationFrame(loop); else resolve(); }; requestAnimationFrame(loop); });
   rec.stop(); await done; stream.getTracks().forEach((t) => t.stop()); nodes.forEach((n) => { try { n.stop(); } catch (e) {} }); bar.value = 0;
   const ext = mime.includes("mp4") ? "mp4" : "webm";
-  addOutput(job, new Blob(chunks, { type: mime.split(";")[0] }), ext);
+  job.draw(ctx, job.coverT); const cover = await new Promise((r) => cv.toBlob(r, "image/png"));
+  addOutput(job, new Blob(chunks, { type: mime.split(";")[0] }), ext, cover);
 }
 async function record(it) { pv = null; select(it); return recordJob(jobSingle(it)); }
 let busy = false;
+const applyMode = (short) => R.setMode({ guess: cfg.guess, short });
+const previewMode = () => applyMode(cfg.length === "short");
 async function renderJobs(make, n, label) {
   if (busy) return; busy = true; document.body.classList.add("busy");
-  try { for (let i = 0; i < n; i++) { const job = make(i); $("#status").textContent = `Recording ${i + 1} of ${n}: ${job.title}. Keep this tab in front.`; await recordJob(job); }
-    $("#status").textContent = `Done: ${n} ${label}${n > 1 ? "s" : ""} ready below, each with a caption file.`; }
+  const lengths = cfg.length === "both" ? ["full", "short"] : [cfg.length]; let made = 0;
+  try { for (let i = 0; i < n; i++) for (const L of lengths) {
+      applyMode(L === "short"); const job = make(i); if (L === "short") { job.file += "_7s"; job.grade += " · 7 s"; }
+      $("#status").textContent = `Recording ${i + 1} of ${n}${lengths.length > 1 ? (L === "short" ? " (7 s cut)" : " (full)") : ""}: ${job.title}. Keep this tab in front.`; await recordJob(job); made++; }
+    $("#status").textContent = `Done: ${made} ${label}${made > 1 ? "s" : ""} ready below, each with a caption and a cover image.`; }
   catch (e) { $("#status").textContent = e.message || String(e); }
-  busy = false; document.body.classList.remove("busy"); updateCounts();
+  previewMode(); busy = false; document.body.classList.remove("busy"); updateCounts(); drawPreview();
 }
 function renderMany(list) { return renderJobs((i) => { pv = null; select(list[i]); return jobSingle(list[i]); }, list.length, "video"); }
 function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 1000); }
 const outputs = [];
-async function saveOutput(o) { download(o.blob, o.name); await new Promise((r) => setTimeout(r, 350)); download(new Blob([o.caption + "\n"], { type: "text/plain" }), o.name.replace(/\.\w+$/, ".txt")); }
-function addOutput(job, blob, ext) {
-  const o = { blob, name: `${job.file}.${ext}`, caption: job.caption }; outputs.push(o);
+async function saveOutput(o) { download(o.blob, o.name); await new Promise((r) => setTimeout(r, 350)); download(new Blob([o.caption + "\n"], { type: "text/plain" }), o.name.replace(/\.\w+$/, ".txt"));
+  if (o.cover) { await new Promise((r) => setTimeout(r, 350)); download(o.cover, o.name.replace(/\.\w+$/, "_cover.png")); } }
+function addOutput(job, blob, ext, cover) {
+  const o = { blob, name: `${job.file}.${ext}`, caption: job.caption, cover }; outputs.push(o);
   const li = document.createElement("li"); const v = document.createElement("video"); v.src = URL.createObjectURL(blob); v.muted = true; v.playsInline = true; v.loop = true;
   v.addEventListener("mouseenter", () => v.play()); v.addEventListener("mouseleave", () => v.pause());
   const m = document.createElement("div"); const t = document.createElement("strong"); t.textContent = job.title;
   const s = document.createElement("span"); s.textContent = `${job.grade} · ${TRACK_NAME[job.track] || "No music"} · ${(blob.size / 1e6).toFixed(1)} MB · ${ext.toUpperCase()}`;
   const row = document.createElement("p"); row.className = "orow";
-  const b = document.createElement("button"); b.textContent = "Download"; b.className = "ghost"; b.title = "Video and its caption file"; b.onclick = () => saveOutput(o);
+  const b = document.createElement("button"); b.textContent = "Download"; b.className = "ghost"; b.title = "Video, caption file and cover image"; b.onclick = () => saveOutput(o);
   const cp = document.createElement("button"); cp.textContent = "Copy caption"; cp.className = "ghost";
   cp.onclick = async () => { try { await navigator.clipboard.writeText(o.caption); cp.textContent = "Copied"; } catch (e) { cp.textContent = "Copy failed"; } setTimeout(() => (cp.textContent = "Copy caption"), 1500); };
-  row.append(b, cp); m.append(t, s, row); li.append(v, m); $("#outs").prepend(li); $("#outwrap").hidden = false;
+  const cb = document.createElement("button"); cb.textContent = "Cover"; cb.className = "ghost"; cb.title = "Cover image for TikTok or an Instagram post"; cb.onclick = () => o.cover && download(o.cover, o.name.replace(/\.\w+$/, "_cover.png"));
+  if (cover) v.poster = URL.createObjectURL(cover);
+  row.append(b, cp, cb); m.append(t, s, row); li.append(v, m); $("#outs").prepend(li); $("#outwrap").hidden = false;
   $("#fmt").textContent = ext === "mp4" ? "" : "This browser recorded WebM. Instagram needs MP4: use Chrome 126 or later, or Safari.";
 }
 
@@ -649,7 +659,7 @@ fi.addEventListener("change", () => { addFiles([...fi.files]); fi.value = ""; })
 ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
 dz.addEventListener("drop", (e) => addFiles([...e.dataTransfer.files]));
 $("#play").onclick = play;
-R.setGuess(cfg.guess); $("#scrub").max = R.DURATION; $("#scrub").addEventListener("input", (e) => { stopPlay(); scrubT = +e.target.value; drawPreview(); });
+R.setMode({ guess: cfg.guess, short: cfg.length === "short" }); $("#scrub").max = R.DURATION; $("#scrub").addEventListener("input", (e) => { stopPlay(); scrubT = +e.target.value; drawPreview(); });
 $("#png").onclick = () => { if (!sel || !GRADED(sel.res)) return; cv.toBlob((b) => download(b, `sopiva_${(sel.f.name || "frame").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}_${scrubT.toFixed(1)}s.png`), "image/png"); };
 $("#all").onclick = () => renderMany(items.filter((i) => GRADED(i.res)));
 $("#cmp").onclick = makeCompares; $("#cmpPrev").onclick = previewCompare;
@@ -658,8 +668,8 @@ for (const [v, l] of [["random", "Random, different per video"]].concat(SopivaMu
 for (const [v, l] of RCATS) { const o = document.createElement("option"); o.value = v; o.textContent = l; $("#rcat").append(o); }
 for (let k = 5; k <= 10; k++) { const o = document.createElement("option"); o.value = k; o.textContent = k + " products"; $("#count").append(o); }
 const bind = (id, key, cast = (v) => v) => { const el = $(id); if (el.type === "checkbox") el.checked = !!cfg[key]; else el.value = cfg[key];
-  el.addEventListener(el.type === "checkbox" ? "change" : "input", () => { cfg[key] = el.type === "checkbox" ? el.checked : cast(el.value); saveCfg(); if (key === "guess") { R.setGuess(cfg.guess); stopPlay(); } items.forEach((it) => { if (it.res) { evaluate(it); refreshCard(it); } }); drawPreview(); }); };
-bind("#tMeal", "meal", Number); bind("#tSnack", "snack", Number); bind("#mealName", "mealName"); bind("#profile", "profile"); bind("#art", "art"); bind("#sound", "sound"); bind("#brand", "brand"); bind("#music", "music"); bind("#mvol", "musicVol", Number); bind("#count", "count", Number); bind("#rcat", "rcat"); bind("#proxy", "proxy"); bind("#guess", "guess");
+  el.addEventListener(el.type === "checkbox" ? "change" : "input", () => { cfg[key] = el.type === "checkbox" ? el.checked : cast(el.value); saveCfg(); if (key === "guess" || key === "length") { previewMode(); stopPlay(); } items.forEach((it) => { if (it.res) { evaluate(it); refreshCard(it); } }); drawPreview(); }); };
+bind("#tMeal", "meal", Number); bind("#tSnack", "snack", Number); bind("#mealName", "mealName"); bind("#profile", "profile"); bind("#art", "art"); bind("#sound", "sound"); bind("#brand", "brand"); bind("#music", "music"); bind("#mvol", "musicVol", Number); bind("#count", "count", Number); bind("#rcat", "rcat"); bind("#proxy", "proxy"); bind("#guess", "guess"); bind("#length", "length"); bind("#safe", "safe");
 $("#rand").onclick = fetchRandom;
 const mp4 = pickMime(true); $("#fmt").textContent = !window.MediaRecorder ? "This browser can't record video. Use Chrome or Safari." : mp4.includes("mp4") ? "" : "This browser records WebM only. Instagram needs MP4: use Chrome 126 or later, or Safari.";
 Promise.all([document.fonts.load('600 150px Outfit', '\u0131'), document.fonts.load('800 30px Outfit'), document.fonts.load('700 20px Outfit')]).catch(() => {}).then(() => document.fonts.ready).then(() => drawPreview());
